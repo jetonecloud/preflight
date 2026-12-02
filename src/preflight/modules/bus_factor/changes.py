@@ -34,7 +34,14 @@ from typing import Any
 from preflight.core.findings import Confidence, Finding, Resource, Severity
 from preflight.core.scan import ScanContext
 from preflight.modules.base import Check
-from preflight.modules.bus_factor.common import ACCOUNT, GLOBAL, MODULE, listing, plural
+from preflight.modules.bus_factor.common import (
+    ACCOUNT,
+    GLOBAL,
+    MODULE,
+    has_password,
+    listing,
+    plural,
+)
 
 #: The shortest window worth judging. A fortnight can be one person's
 #: on-call week; a month is a pattern. `--days` can widen it.
@@ -92,7 +99,7 @@ def changes_from_few_people(ctx: ScanContext) -> Iterator[Finding]:
     automation: Counter[str] = Counter()
     capped: list[str] = []
     seen: set[str] = set()
-    has_password: dict[str, bool] = {}
+    passwords: dict[str, bool] = {}
 
     for region in ctx.regions:
         events = ctx.collect(
@@ -115,7 +122,7 @@ def changes_from_few_people(ctx: ScanContext) -> Iterator[Finding]:
             if record is None or not _is_change(record):
                 continue
             ctx.looked_at()
-            actor = _actor(ctx, record, has_password)
+            actor = _actor(ctx, record, passwords)
             if actor is None:
                 continue
             (people if actor.person else automation)[actor.name] += 1
@@ -146,9 +153,7 @@ def _is_change(record: Mapping[str, Any]) -> bool:
     return record.get("readOnly") is not True
 
 
-def _actor(
-    ctx: ScanContext, record: Mapping[str, Any], has_password: dict[str, bool]
-) -> Actor | None:
+def _actor(ctx: ScanContext, record: Mapping[str, Any], passwords: dict[str, bool]) -> Actor | None:
     identity: Mapping[str, Any] = record.get("userIdentity") or {}
     if identity.get("invokedBy"):
         return None  # AWS acting on someone's behalf: whoever asked is counted elsewhere.
@@ -165,9 +170,9 @@ def _actor(
             return None
         if console:
             return Actor(name, person=True)
-        if name not in has_password:
-            has_password[name] = _has_password(ctx, name)
-        return Actor(name, person=has_password[name])
+        if name not in passwords:
+            passwords[name] = has_password(ctx, name)
+        return Actor(name, person=passwords[name])
     if kind == "AssumedRole":
         role = str((context.get("sessionIssuer") or {}).get("userName") or "")
         session = arn.rsplit("/", 1)[-1] if arn.count("/") >= 2 else ""
@@ -178,17 +183,6 @@ def _actor(
         name = str(identity.get("userName") or identity.get("principalId") or arn)
         return Actor(name.rsplit("/", 1)[-1], person=True) if name else None
     return None  # AWSService, AWSAccount and anything new: not one of yours.
-
-
-def _has_password(ctx: ScanContext, user: str) -> bool:
-    """Whether an IAM user can sign in to the console - the mark of a person."""
-    from preflight.core import aws
-
-    try:
-        ctx.call("iam:GetLoginProfile", UserName=user)
-    except aws.NotFound:
-        return False
-    return True
 
 
 def _judge(
