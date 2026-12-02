@@ -159,13 +159,29 @@ No dollar figures. Preflight never starts drift detection, which is a write: it 
 preflight scan --role-arn <arn> --modules delivery   # just this one
 ```
 
+## What the Bus Factor Check looks for
+
+How much of the account depends on one or two people.
+
+| Check | Looks for |
+|---|---|
+| Changes that come from one or two people | One or two people behind nine in ten of last month's changes by hand, from CloudTrail's event history |
+| One admin, or too many | A single IAM user holding AdministratorAccess with no role to fall back on, or more than five |
+| Resources with no owner | Tagged resources with no Owner, Team or Contact tag, when the rest have one - or nothing in the account naming an owner at all |
+
+No dollar figures. It tells people from pipelines by the session - Identity Center, the console and IAM users with a password are people; other roles are automation - and doesn't count sign-ins, failed calls or anything AWS did on someone's behalf. Any role holding AdministratorAccess means people may come in that way, so a lone admin user isn't reported then; resources a CloudFormation stack manages aren't asked for an owner. [`docs/bus-factor.md`](docs/bus-factor.md) has the details.
+
+```sh
+preflight scan --role-arn <arn> --modules bus-factor   # just this one
+```
+
 ## Permissions and your data
 
-[`iam/policy.json`](iam/policy.json) uses only `Get`, `List` and `Describe` actions, with no wildcards. Each check declares what it needs, so a generated role covers the checks you picked and nothing else — Preflight refuses to emit a policy containing a write verb or a wildcard.
+[`iam/policy.json`](iam/policy.json) uses only `Get`, `List` and `Describe` actions, plus `cloudtrail:LookupEvents` (a query over the event history), with no wildcards. Each check declares what it needs, so a generated role covers the checks you picked and nothing else — Preflight refuses to emit a policy containing a write verb or a wildcard.
 
 That declaration is enforced at runtime too: a check may only make the calls it declared, and anything else is a hard error rather than a quiet extra read. If a permission is missing, the check is reported as **skipped** with the action named. Nothing is quietly left out.
 
-Preflight uses the standard AWS credential chain (profiles, SSO, STS, assume-role) and never handles your keys directly. A scan reads AWS, prints the report, and writes the local files you asked for — no telemetry, no upload, nothing to opt out of. `--redact` replaces every account and resource identifier with a stable pseudonym, leaving the findings and arithmetic intact.
+Preflight uses the standard AWS credential chain (profiles, SSO, STS, assume-role) and never handles your keys directly. A scan reads AWS, prints the report, and writes the local files you asked for — no telemetry, no upload, nothing to opt out of. `--redact` replaces every account and resource identifier, and every email address, with a stable pseudonym, leaving the findings and arithmetic intact.
 
 Email delivery, and the `preflight preview` command that would show you the exact payload first, are planned and not built yet — `preflight preview` currently does nothing.
 

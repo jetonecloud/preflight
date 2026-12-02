@@ -12,7 +12,7 @@ preflight scan --modules reliability --role-arn arn:aws:iam::123456789012:role/P
 ```
 
 Leave `--modules` off and it runs alongside the Cost, Observability,
-Security and Delivery Checks. To see the checks and the exact permissions each one needs,
+Security, Delivery and Bus Factor Checks. To see the checks and the exact permissions each one needs,
 without an account:
 
 ```sh
