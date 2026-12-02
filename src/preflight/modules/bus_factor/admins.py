@@ -56,13 +56,18 @@ def admins_one_or_many(ctx: ScanContext) -> Iterator[Finding]:
 
     resource = Resource(id=ADMIN_POLICY, kind="iam:policy", region=GLOBAL, arn=arn)
     if len(users) == 1 and not roles:
-        yield _only_one(ctx, users[0], through.get(users[0]), resource)
+        user = users[0]
+        group = through.get(user)
+        if user in direct:
+            how = f"directly and through the {group} group" if group else "directly"
+        else:
+            how = f"through the {group} group"
+        yield _only_one(ctx, user, how, resource)
     elif len(users) > MANY_ADMINS:
         yield _too_many(users, groups, resource)
 
 
-def _only_one(ctx: ScanContext, user: str, group: str | None, resource: Resource) -> Finding:
-    how = f"through the {group} group" if group else "directly"
+def _only_one(ctx: ScanContext, user: str, how: str, resource: Resource) -> Finding:
     evidence = [
         f"IAM user {user} is the only principal holding {ADMIN_POLICY}, {how}.",
         "No role holds it either, so nobody is getting admin rights through "

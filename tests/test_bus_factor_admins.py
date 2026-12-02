@@ -64,6 +64,7 @@ def test_a_lone_admin_through_a_group():
 def test_the_same_person_directly_and_through_a_group_is_one_person():
     (found,) = findings(CHECK, account(users=("ana",), groups={"admins": ["ana"]}))
     assert found.title == "One user can administer the account"
+    assert "AdministratorAccess, directly and through the admins group." in found.evidence[0]
 
 
 def test_a_lone_admin_with_only_keys_is_probably_a_pipeline():

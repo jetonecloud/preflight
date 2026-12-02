@@ -39,6 +39,9 @@ OWNER_KEYS = frozenset(
 #: The tag CloudFormation puts on everything a stack creates.
 STACK_TAG = "aws:cloudformation:stack-name"
 
+#: What a resource is when its ARN only names it: `arn:aws:sqs:...:queue-name`.
+BARE_KINDS = {"s3": "s3 bucket", "sqs": "sqs queue", "sns": "sns topic"}
+
 #: Below this many tagged resources, an account with no owner tags is too
 #: small for it to matter: everyone knows whose everything is.
 MIN_RESOURCES = 10
@@ -58,7 +61,7 @@ def owner_key(tags: Mapping[str, str]) -> str | None:
 
 
 def kind_of(arn: str) -> str:
-    """`arn:aws:ec2:...:instance/i-1` -> `ec2 instance`; a bucket is just `s3`."""
+    """`arn:aws:ec2:...:instance/i-1` -> `ec2 instance`, `arn:aws:s3:::b` -> `s3 bucket`."""
     parts = arn.split(":", 5)
     if len(parts) < 6:
         return "resource"
@@ -66,7 +69,7 @@ def kind_of(arn: str) -> str:
     for separator in ("/", ":"):
         if separator in rest:
             return f"{service} {rest.split(separator, 1)[0]}"
-    return service
+    return BARE_KINDS.get(service, service)
 
 
 def resources_without_owners(ctx: ScanContext) -> Iterator[Finding]:
@@ -121,9 +124,10 @@ def _describe(unowned: list[tuple[str, Mapping[str, str]]], managed: int) -> lis
         verb = "is" if live == 1 else "are"
         evidence.append(f"{live:,} of them {verb} tagged as production.")
     if managed:
+        verb = "was" if managed == 1 else "were"
         evidence.append(
-            f"{plural(managed, 'resource')} managed by CloudFormation weren't counted: "
-            "the stack is a record of who made them."
+            f"{plural(managed, 'resource')} managed by CloudFormation {verb}n't counted: "
+            "the stack is a record of who made it."
         )
     evidence.append(
         "Resources that have never had a tag don't show up in the tagging API, so "

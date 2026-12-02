@@ -48,7 +48,7 @@ def test_flags_resources_off_the_convention():
     assert found.evidence[0] == (
         "3 of 5 tagged resources name an owner, most with the Owner tag. 2 don't."
     )
-    assert found.evidence[1] == "By type: 1 ec2 instance, 1 s3."
+    assert found.evidence[1] == "By type: 1 ec2 instance, 1 s3 bucket."
     assert found.evidence[2] == "For example: mystery-box and old-exports."
     assert "Tag them with Owner like the rest" in found.recommendation
 
@@ -82,7 +82,9 @@ def test_left_out_stack_resources_non_production_and_ignored():
         ),
     )
     assert found.title == "1 resource with no owner"
-    assert any("1 resource managed by CloudFormation" in line for line in found.evidence)
+    assert any(
+        "1 resource managed by CloudFormation wasn't counted" in line for line in found.evidence
+    )
 
 
 def test_an_empty_owner_tag_isnt_an_owner():
@@ -108,7 +110,9 @@ def test_owner_keys_are_recognised_however_theyre_spelled():
 def test_kinds_read_from_the_arn():
     assert kind_of("arn:aws:ec2:us-east-1:1:instance/i-1") == "ec2 instance"
     assert kind_of("arn:aws:lambda:us-east-1:1:function:api") == "lambda function"
-    assert kind_of("arn:aws:s3:::bucket") == "s3"
+    assert kind_of("arn:aws:s3:::bucket") == "s3 bucket"
+    assert kind_of("arn:aws:sqs:us-east-1:1:queue") == "sqs queue"
+    assert kind_of("arn:aws:kms:us-east-1:1:alias") == "kms"
     assert kind_of("nonsense") == "resource"
 
 
