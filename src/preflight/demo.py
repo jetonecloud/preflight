@@ -14,6 +14,7 @@ alone.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -21,6 +22,7 @@ from preflight.core.report import Account, ScanResult
 from preflight.core.scan import ScanContext, ScanProgress, run_module
 from preflight.core.session import AwsSession, Identity
 from preflight.core.spend import ServiceSpend, Spend
+from preflight.modules.bus_factor import BUS_FACTOR
 from preflight.modules.cost import COST
 from preflight.modules.delivery import DELIVERY
 from preflight.modules.observability import OBSERVABILITY
@@ -30,7 +32,7 @@ from preflight.modules.security import SECURITY
 ACCOUNT_ID = "123456789012"
 REGIONS = ("us-east-1", "eu-west-1")
 LOOKBACK_DAYS = 14
-MODULES = (COST, OBSERVABILITY, SECURITY, RELIABILITY, DELIVERY)
+MODULES = (COST, OBSERVABILITY, SECURITY, RELIABILITY, DELIVERY, BUS_FACTOR)
 
 IDENTITY = Identity(
     account_id=ACCOUNT_ID,
@@ -490,6 +492,19 @@ class DemoClient:
                 return {"AccessKeyLastUsed": used}
         return {}
 
+    def _list_entities_for_policy(self, **params: Any) -> dict[str, Any]:
+        if not str(params.get("PolicyArn", "")).endswith("/AdministratorAccess"):
+            return {}
+        return {
+            "User": {"PolicyUsers": [{"UserName": name} for name in _ADMIN_USERS]},
+            "Group": {"PolicyGroups": [{"GroupName": name} for name in _GROUPS]},
+            "Role": {"PolicyRoles": []},
+        }.get(str(params.get("EntityFilter")), {})
+
+    def _get_group(self, **params: Any) -> dict[str, Any]:
+        members = _GROUPS.get(str(params.get("GroupName")), [])
+        return {"Users": [{"UserName": name} for name in members]}
+
     # --- Security groups ---------------------------------------------------
 
     def _describe_security_groups(self, **_: Any) -> dict[str, Any]:
@@ -530,6 +545,25 @@ class DemoClient:
 
     def _get_trail_status(self, **_: Any) -> dict[str, Any]:
         return {"IsLogging": True}
+
+    def _lookup_events(self, **_: Any) -> dict[str, Any]:
+        events = []
+        for index, (who, count, extra) in enumerate(_CHANGES.get(self.region, [])):
+            for n in range(count):
+                record = {
+                    "eventSource": "ec2.amazonaws.com",
+                    "eventName": "ModifyInstanceAttribute",
+                    "eventTime": self._days_ago(n % 28 + 0.5).isoformat(),
+                    "userIdentity": who,
+                    **extra,
+                }
+                events.append(
+                    {
+                        "EventId": f"{self.region}-{index}-{n}",
+                        "CloudTrailEvent": json.dumps(record),
+                    }
+                )
+        return {"Events": events}
 
     # --- Tags --------------------------------------------------------------
 
@@ -1166,6 +1200,43 @@ _DB_SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
 
 _TAGGED: dict[str, list[dict[str, Any]]] = {
     "us-east-1": [
+        # --- who owns what: most things say, a few were made in a hurry ---
+        {
+            "ResourceARN": f"arn:aws:lambda:us-east-1:{ACCOUNT_ID}:function:api-auth",
+            "Tags": _tags(Name="api-auth", Owner="maya", Environment="production"),
+        },
+        {
+            "ResourceARN": f"arn:aws:lambda:us-east-1:{ACCOUNT_ID}:function:billing-webhooks",
+            "Tags": _tags(Owner="sam", Environment="production"),
+        },
+        {
+            "ResourceARN": f"arn:aws:dynamodb:us-east-1:{ACCOUNT_ID}:table/sessions",
+            "Tags": _tags(Name="sessions", Team="platform"),
+        },
+        {
+            "ResourceARN": f"arn:aws:sqs:us-east-1:{ACCOUNT_ID}:email-outbox",
+            "Tags": _tags(Owner="sam"),
+        },
+        # Thumbnails for every upload, and nobody's name on it.
+        {
+            "ResourceARN": f"arn:aws:lambda:us-east-1:{ACCOUNT_ID}:function:thumbnailer",
+            "Tags": _tags(Name="thumbnailer", Environment="production"),
+        },
+        # Left over from the move off the old database; is anything reading it?
+        {
+            "ResourceARN": f"arn:aws:sqs:us-east-1:{ACCOUNT_ID}:legacy-import",
+            "Tags": _tags(Name="legacy-import", Project="migration"),
+        },
+        # The network stack's VPC: the stack says who made it.
+        {
+            "ResourceARN": f"arn:aws:ec2:us-east-1:{ACCOUNT_ID}:vpc/vpc-0a1b2c3d4e5f60001",
+            "Tags": _tags(**{"aws:cloudformation:stack-name": "network", "Name": "main"}),
+        },
+        # Someone's experiment, labelled as one.
+        {
+            "ResourceARN": f"arn:aws:lambda:us-east-1:{ACCOUNT_ID}:function:sam-scratch",
+            "Tags": _tags(Environment="sandbox"),
+        },
         {
             "ResourceARN": (
                 "arn:aws:elasticloadbalancing:us-east-1:123456789012:"
@@ -1178,7 +1249,12 @@ _TAGGED: dict[str, list[dict[str, Any]]] = {
             "Tags": _tags(**{"preflight:ignore": "static website, public on purpose"}),
         },
     ],
-    "eu-west-1": [],
+    "eu-west-1": [
+        {
+            "ResourceARN": "arn:aws:s3:::reports-eu-archive",
+            "Tags": _tags(Name="reports-eu-archive"),
+        },
+    ],
 }
 
 #: `(metric, dimension value)` -> a flat series. Anything not listed here has
@@ -1462,3 +1538,45 @@ _TRAILS: dict[str, list[dict[str, Any]]] = {
     ],
     "eu-west-1": [],
 }
+
+# --- who it depends on ----------------------------------------------------
+#
+# Maya set the account up and still does most of it by hand: Sam pitches in
+# now and then, and the GitHub deploy role ships the code. She's also the
+# only admin - directly and through the group she made for it, which nobody
+# else ever joined. The contractor's failed attempts, everyone's sign-ins
+# and what auto scaling did on its own aren't changes anyone made.
+
+
+def _user(name: str) -> dict[str, Any]:
+    return {"type": "IAMUser", "userName": name, "arn": f"arn:aws:iam::{ACCOUNT_ID}:user/{name}"}
+
+
+_DEPLOY_ROLE = {
+    "type": "AssumedRole",
+    "arn": f"arn:aws:sts::{ACCOUNT_ID}:assumed-role/github-deploy/run-1842",
+    "sessionContext": {"sessionIssuer": {"userName": "github-deploy"}},
+}
+
+#: (who, how many, anything else on the record), per region.
+_CHANGES: dict[str, list[tuple[dict[str, Any], int, dict[str, Any]]]] = {
+    "us-east-1": [
+        (_user("maya"), 44, {}),
+        (_user("sam"), 4, {}),
+        (_DEPLOY_ROLE, 160, {"eventSource": "ecs.amazonaws.com"}),
+        (_user("sam"), 12, {"eventSource": "signin.amazonaws.com", "eventName": "ConsoleLogin"}),
+        (_user("jordan-contractor"), 6, {"errorCode": "AccessDenied"}),
+        (
+            {"type": "AWSService", "invokedBy": "autoscaling.amazonaws.com"},
+            30,
+            {"eventName": "RunInstances"},
+        ),
+    ],
+    "eu-west-1": [
+        (_user("maya"), 14, {"eventSource": "rds.amazonaws.com"}),
+    ],
+}
+
+#: Who holds AdministratorAccess directly, and the groups that carry it.
+_ADMIN_USERS: tuple[str, ...] = ("maya",)
+_GROUPS: dict[str, list[str]] = {"admins": ["maya"]}

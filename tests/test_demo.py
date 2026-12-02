@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 26
+    assert len(result.outcomes) == 29
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -227,3 +227,39 @@ def test_two_runs_agree():
     first, second = report(), report()
     assert [f.id for f in first.findings] == [f.id for f in second.findings]
     assert first.monthly_usd == second.monthly_usd
+
+
+def test_bus_factor_findings_claim_no_saving():
+    depended = [f for f in report().findings if f.module == "bus-factor"]
+    assert depended
+    assert all(finding.estimate is None for finding in depended)
+
+
+def test_the_sample_depends_on_one_person():
+    depended = {f.check: f for f in report().findings if f.module == "bus-factor"}
+    changes = depended["changes-from-few-people"]
+    assert changes.title == "One person makes nearly every change"
+    assert "maya made 58 changes (94%)" in changes.evidence[0], "Ireland's changes count too"
+    assert any("(github-deploy)" in line for line in changes.evidence), "the pipeline isn't her"
+
+    admins = depended["admins-one-or-many"]
+    assert "maya" in admins.evidence[0]
+    assert "directly and through the admins group" in admins.evidence[0]
+
+    owners = depended["resources-without-owners"]
+    assert owners.title == "3 resources with no owner"
+    assert "thumbnailer, legacy-import and reports-eu-archive" in owners.evidence[2]
+
+
+def test_the_bus_factor_guards_hold_on_the_sample_account():
+    depended = {f.check: f for f in report().findings if f.module == "bus-factor"}
+    changes = " ".join(depended["changes-from-few-people"].evidence)
+    assert "jordan-contractor" not in changes, "failed attempts aren't changes"
+    assert "autoscaling" not in changes, "AWS acting on its own isn't a person"
+    assert "62 changes made by people" in changes, "sign-ins aren't changes"
+
+    owners = " ".join(depended["resources-without-owners"].evidence)
+    assert "staging-alb" not in owners, "tagged staging"
+    assert "sam-scratch" not in owners, "a sandbox"
+    assert "marketing-site" not in owners, "ignored on purpose"
+    assert "main" not in owners.split("For example:")[1], "the network stack's VPC"
