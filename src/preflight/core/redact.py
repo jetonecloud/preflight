@@ -31,6 +31,10 @@ RESOURCE_ID = re.compile(
 #: four-part dotted numbers in a cost report are addresses.
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
+#: Email addresses: the usual Identity Center username, and the usual way a
+#: tag names an owner - so they're who a report about people is full of.
+EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+
 ACCOUNT_PLACEHOLDER = "<account>"
 IP_PLACEHOLDER = "<ip>"
 
@@ -71,6 +75,10 @@ class Redactor:
     def text(self, value: str) -> str:
         """Scrub a sentence: IDs we've already seen, account numbers, addresses.
 
+        Email addresses get a pseudonym like any identifier - `person-1` - so
+        a report that says one person made most of the changes still says
+        which of its people that was.
+
         Runs the alias table first so a volume mentioned in someone else's
         evidence gets the same pseudonym it has in its own finding.
         """
@@ -79,6 +87,7 @@ class Redactor:
         scrubbed = value
         for real, alias in self._aliases.items():
             scrubbed = scrubbed.replace(real, alias)
+        scrubbed = EMAIL.sub(lambda match: self.identifier(match.group(0), "person"), scrubbed)
         scrubbed = RESOURCE_ID.sub(lambda match: self.identifier(match.group(0)), scrubbed)
         if self._account_id:
             scrubbed = scrubbed.replace(self._account_id, ACCOUNT_PLACEHOLDER)
