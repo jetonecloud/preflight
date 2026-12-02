@@ -43,8 +43,8 @@ Resources:
               - iam:ListMFADevices
               - iam:GetLoginProfile
               - iam:ListUserTags
-              - iam:ListRoles
-              - iam:ListPolicies
+              - iam:ListEntitiesForPolicy
+              - iam:GetGroup
               - ec2:DescribeInstances
               - ec2:DescribeVolumes
               - ec2:DescribeAddresses
@@ -64,7 +64,6 @@ Resources:
               - s3:GetBucketLocation
               - s3:GetBucketPolicyStatus
               - s3:GetBucketPublicAccessBlock
-              - s3:GetBucketTagging
               - cloudtrail:DescribeTrails
               - cloudtrail:GetTrailStatus
               - cloudtrail:LookupEvents

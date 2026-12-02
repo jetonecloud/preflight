@@ -16,15 +16,15 @@ from preflight.modules.base import (
     ModuleStatus,
     UnknownModuleError,
 )
+from preflight.modules.bus_factor import BUS_FACTOR
 from preflight.modules.cost import COST
 from preflight.modules.delivery import DELIVERY
 from preflight.modules.observability import OBSERVABILITY
-from preflight.modules.planned import BUS_FACTOR
 from preflight.modules.reliability import RELIABILITY
 from preflight.modules.security import SECURITY
 
-# Display order for the picker: available modules first, then the rest in the
-# order we expect to ship them.
+# Display order for the picker: available modules first, then any declared
+# but not shipped, in the order we expect to ship them.
 REGISTRY: tuple[Module, ...] = (
     COST,
     OBSERVABILITY,

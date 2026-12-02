@@ -115,7 +115,7 @@ def test_the_json_report_carries_the_command_that_made_it(workdir, sample_accoun
     path = next(workdir.glob("*.json"))
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["preflight"]["command"] == (
-        "preflight scan --modules cost,observability,security,reliability,delivery "
+        "preflight scan --modules cost,observability,security,reliability,delivery,bus-factor "
         f"--role-arn {ROLE} --region us-east-1"
     )
     assert data["scan"]["regions"] == ["us-east-1"]
@@ -200,8 +200,8 @@ def test_the_lookback_window_reaches_the_report(workdir, sample_account):
     assert data["scan"]["lookback_days"] == 30
 
 
-def test_an_unavailable_module_is_rejected(workdir, sample_account):
-    result = invoke("scan", "--role-arn", ROLE, "--modules", "bus-factor", "--yes")
+def test_an_unavailable_module_is_rejected(workdir, sample_account, unreleased):
+    result = invoke("scan", "--role-arn", ROLE, "--modules", "someday", "--yes")
     assert result.exit_code == 2
     assert "isn't available yet" in result.stderr
 
@@ -562,7 +562,8 @@ def test_an_account_with_nothing_wrong_says_so(workdir, monkeypatch):
 
     data = json.loads(next(workdir.glob("*.json")).read_text(encoding="utf-8"))
     assert data["summary"]["findings"] == 0
-    assert data["summary"]["checks_run"] == 26, (
-        "nine cost, three observability, six security, five reliability, three delivery"
+    assert data["summary"]["checks_run"] == 29, (
+        "nine cost, three observability, six security, five reliability, three delivery, "
+        "three bus factor"
     )
     assert data["spend"] is None

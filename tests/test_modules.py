@@ -65,14 +65,16 @@ def test_registry_matches_the_checked_in_policy():
     assert on_disk - declared == set(), "in iam/policy.json but no module claims it"
 
 
-def test_five_modules_are_available():
+def test_every_declared_module_is_available():
     assert [module.key for module in available_modules()] == [
         "cost",
         "observability",
         "security",
         "reliability",
         "delivery",
+        "bus-factor",
     ]
+    assert available_modules() == REGISTRY
 
 
 def test_by_key_is_forgiving_about_case_and_space():
@@ -99,16 +101,20 @@ def test_resolve_rejects_unknown_modules():
     assert caught.value.keys == ("nope",)
 
 
-def test_resolve_rejects_modules_that_have_not_shipped():
+def test_resolve_rejects_modules_that_have_not_shipped(unreleased):
     with pytest.raises(ModuleNotAvailableError) as caught:
-        resolve(["bus-factor"])
-    assert caught.value.keys == ("bus-factor",)
+        resolve(["someday"])
+    assert caught.value.keys == ("someday",)
 
 
-def test_unknown_is_reported_before_not_available():
+def test_all_leaves_out_modules_that_have_not_shipped(unreleased):
+    assert unreleased not in resolve(["all"])
+
+
+def test_unknown_is_reported_before_not_available(unreleased):
     """A typo and a coming-soon module together: the typo is the real mistake."""
     with pytest.raises(UnknownModuleError):
-        resolve(["bus-factor", "nope"])
+        resolve(["someday", "nope"])
 
 
 # --- checks and the actions they declare ----------------------------------

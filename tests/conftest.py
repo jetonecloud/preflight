@@ -151,3 +151,28 @@ def findings(check: Any, responses: dict[str, Any] | None = None, **kwargs: Any)
 @pytest.fixture
 def now() -> datetime:
     return NOW
+
+
+@pytest.fixture
+def unreleased(monkeypatch):
+    """A module that's declared but hasn't shipped, for the 'not yet' paths.
+
+    Every module Preflight declares has shipped, but the registry still
+    supports one that hasn't - a module's permissions are declared before
+    its checks are written - so the CLI's answer to asking for one is
+    tested against a stand-in.
+    """
+    import preflight.cli
+    import preflight.modules
+    from preflight.modules.base import Module
+
+    module = Module(
+        key="someday",
+        name="Someday",
+        summary="Checks that haven't been written yet.",
+        iam_actions=("ec2:DescribeRegions",),
+    )
+    registry = (*preflight.modules.REGISTRY, module)
+    monkeypatch.setattr(preflight.modules, "REGISTRY", registry)
+    monkeypatch.setattr(preflight.cli, "REGISTRY", registry)
+    return module

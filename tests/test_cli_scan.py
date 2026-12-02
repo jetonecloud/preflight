@@ -51,14 +51,20 @@ def test_version_goes_to_stdout():
 # --- listing ---------------------------------------------------------------
 
 
-def test_list_modules_shows_what_is_and_isnt_ready():
+def test_list_modules_shows_what_is_and_isnt_ready(unreleased):
     result = invoke("scan", "--list-modules")
     assert result.exit_code == 0
     assert "Cost Check" in result.stderr
+    assert "Bus factor" in result.stderr
     assert "available" in result.stderr
-    assert "coming soon" in result.stderr
-    assert "Security & IAM" in result.stderr, "listed in the coming-soon note"
+    assert "coming soon: Someday" in result.stderr
     assert result.stdout == "", "nothing to pipe when only listing"
+
+
+def test_list_modules_with_everything_shipped_has_no_coming_soon_note():
+    result = invoke("scan", "--list-modules")
+    assert result.exit_code == 0
+    assert "coming soon" not in result.stderr
 
 
 def test_banner_is_shown():
@@ -171,8 +177,8 @@ def test_unknown_module_is_rejected():
     assert result.stdout == ""
 
 
-def test_coming_soon_module_is_rejected_with_a_clear_reason():
-    result = invoke("scan", "--modules", "bus-factor")
+def test_coming_soon_module_is_rejected_with_a_clear_reason(unreleased):
+    result = invoke("scan", "--modules", "someday")
     assert result.exit_code == 2
     assert "isn't available yet" in result.stderr
 
@@ -266,8 +272,8 @@ def test_a_bad_answer_is_asked_again(workdir, cost_template):
     assert result.stdout == cost_template
 
 
-def test_a_coming_soon_answer_is_asked_again(workdir, cost_template):
-    result = invoke("scan", "--print", input="bus-factor\ncost\n\n")
+def test_a_coming_soon_answer_is_asked_again(workdir, cost_template, unreleased):
+    result = invoke("scan", "--print", input="someday\ncost\n\n")
     assert result.exit_code == 0
     assert "isn't available yet" in result.stderr
     assert result.stdout == cost_template
