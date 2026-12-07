@@ -1065,6 +1065,241 @@ def diff(
         raise typer.Exit(1)
 
 
+def _latest_findings(directory: Path) -> tuple[list[dict[str, Any]], str] | None:
+    """The newest export's findings - open and accepted - and when it was written."""
+    from preflight.core.compare import exports_in
+
+    found = exports_in(directory) if directory.is_dir() else []
+    if not found:
+        return None
+    newest = found[-1]
+    return [*newest.findings.values(), *newest.accepted.values()], newest.label
+
+
+def _is_pattern(text: str) -> bool:
+    return "*" in text or "?" in text
+
+
+def _looks_like_an_id(text: str) -> bool:
+    """`module/check/region/resource`: enough slashes to be a whole ID."""
+    return text.count("/") >= 3
+
+
+def _resolve_finding(needle: str, known: list[dict[str, Any]] | None) -> tuple[str, str | None]:
+    """What was typed, as a finding ID, and the finding's title if we know it.
+
+    Nobody types a whole ID, so anything that picks out one finding in the
+    latest scan will do: part of the ID, the resource's ID, its name.
+    Something that picks out several is refused with the list, because
+    accepting the wrong one is worse than being asked again.
+    """
+    if known is None:
+        if _looks_like_an_id(needle):
+            return needle, None
+        _fail(
+            f"There's no scan here to look '{needle}' up in.",
+            "Run a scan first, point --in at the directory its JSON went to, "
+            "or give the finding's ID in full.",
+            code=2,
+        )
+    for item in known:
+        if item["id"] == needle:
+            return needle, item.get("title")
+    wanted = needle.casefold()
+
+    def hit(item: dict[str, Any]) -> bool:
+        resource = item.get("resource") or {}
+        name = str(resource.get("name") or "").casefold()
+        return (
+            wanted in str(item["id"]).casefold()
+            or wanted == str(resource.get("id", "")).casefold()
+            or (bool(name) and wanted in name)
+        )
+
+    hits = [item for item in known if hit(item)]
+    if len(hits) == 1:
+        return str(hits[0]["id"]), hits[0].get("title")
+    if hits:
+        ui.print_candidates(needle, hits)
+        raise typer.Exit(2)
+    if _looks_like_an_id(needle):
+        ui.print_hint(f"{needle} isn't in the latest scan here. Accepting it as written.\n")
+        return needle, None
+    _fail(
+        f"Nothing in the latest scan matches '{needle}'.",
+        "List what's open with: preflight accept",
+        code=2,
+    )
+
+
+def _until(until: str | None, days: int | None, today: Any) -> Any:
+    """The day an acceptance runs out, from `--until` or `--days`."""
+    from datetime import date, timedelta
+
+    if until is not None and days is not None:
+        _fail("--until and --days both say when it runs out. Give one.", code=2)
+    if days is not None:
+        if days < 1:
+            _fail("--days has to be at least 1.", code=2)
+        return today + timedelta(days=days)
+    if until is None:
+        return None
+    try:
+        chosen = date.fromisoformat(until.strip())
+    except ValueError:
+        _fail(f"'{until}' isn't a date.", "Write it as --until 2027-03-01.", code=2)
+    if chosen < today:
+        _fail(
+            f"{until} has already passed, so that would accept nothing.",
+            "Give a date ahead of today, or leave --until out to accept it for good.",
+            code=2,
+        )
+    return chosen
+
+
+@app.command()
+def accept(
+    finding: Annotated[
+        str | None,
+        typer.Argument(
+            help="The finding to accept: its ID, anything that picks it out of the "
+            "latest scan, or a pattern ('cost/*'). Leave out to list.",
+            show_default=False,
+        ),
+    ] = None,
+    reason: Annotated[
+        str | None,
+        typer.Option("--reason", "-r", help="Why it's being accepted. Printed in the report."),
+    ] = None,
+    until: Annotated[
+        str | None,
+        typer.Option(
+            "--until",
+            metavar="YYYY-MM-DD",
+            help="The last day it's accepted. After that it counts again.",
+        ),
+    ] = None,
+    days: Annotated[
+        int | None,
+        typer.Option("--days", metavar="N", help="Accept it for N days from today instead."),
+    ] = None,
+    by: Annotated[
+        str | None, typer.Option("--by", help="Who decided. Printed next to the reason.")
+    ] = None,
+    remove: Annotated[
+        bool, typer.Option("--remove", help="Take the finding's entry out instead.")
+    ] = False,
+    file: Annotated[
+        Path | None,
+        typer.Option("--file", "-f", help="The accept file. Default: ./preflight.toml."),
+    ] = None,
+    directory: Annotated[
+        Path | None,
+        typer.Option("--in", help="Where the latest scan's JSON export is. Default: here."),
+    ] = None,
+) -> None:
+    """Accept a finding: keep it in the report, with a reason, out of the totals.
+
+    For the findings you've decided to live with, when tagging the resource
+    preflight:ignore isn't possible - a finding about the whole account, or
+    an account you can only read. Writes an entry to preflight.toml, which a
+    scan run from the same directory reads. No AWS calls, no credentials.
+
+    With no finding named, lists what's accepted and what the latest scan
+    here left open.
+    """
+    from datetime import UTC, datetime
+
+    from preflight.core import accept as accept_file
+
+    ui.print_banner()
+    path = file or Path.cwd() / accept_file.ACCEPT_FILENAME
+    today = datetime.now(UTC).date()
+    try:
+        entries = accept_file.load(path) if path.is_file() else ()
+    except accept_file.AcceptError as exc:
+        _fail(exc.message, exc.hint, code=2)
+    latest = _latest_findings(directory or Path.cwd())
+
+    if finding is None:
+        if remove:
+            _fail("--remove needs to be told which finding.", code=2)
+        if entries:
+            ui.print_acceptances(entries, path=_short(path), today=today)
+        else:
+            ui.print_hint(f"Nothing is accepted yet: there's no entry in {_short(path)}.\n")
+        if latest:
+            accepted_now = {entry.finding for entry in entries}
+            still_open = [
+                item
+                for item in latest[0]
+                if not any(entry.matches(item["id"]) for entry in entries)
+                and item["id"] not in accepted_now
+            ]
+            if still_open:
+                ui.print_acceptable(still_open, label=latest[1])
+        ui.print_hint('Accept one with: preflight accept <finding> --reason "..."')
+        return
+
+    finding = finding.strip()
+    if remove:
+        targets = [entry.finding for entry in entries if entry.finding == finding] or [
+            entry.finding for entry in entries if finding.casefold() in entry.finding.casefold()
+        ]
+        if not targets:
+            _fail(
+                f"Nothing in {_short(path)} accepts '{finding}'.",
+                "List the entries with: preflight accept",
+                code=2,
+            )
+        if len(targets) > 1:
+            _fail(
+                f"'{finding}' matches {len(targets)} entries: {', '.join(targets)}.",
+                "Name one in full.",
+                code=2,
+            )
+        try:
+            accept_file.remove(path, targets[0])
+        except accept_file.AcceptError as exc:
+            _fail(exc.message, exc.hint, code=2)
+        ui.console.print(f"[green]ok[/green] {targets[0]} is no longer accepted.")
+        ui.print_hint("It counts again from the next scan.")
+        return
+
+    matched: int | None = None
+    title: str | None = None
+    if _is_pattern(finding):
+        if latest:
+            probe = accept_file.Acceptance(finding, "-")
+            matched = sum(1 for item in latest[0] if probe.matches(item["id"]))
+    else:
+        finding, title = _resolve_finding(finding, latest[0] if latest else None)
+
+    last_day = _until(until, days, today)
+    if reason is None or not reason.strip():
+        if not _interactive():
+            _fail(
+                "An acceptance needs a reason: it's what the report prints instead.",
+                'Add --reason "why this is fine".',
+                code=2,
+            )
+        reason = _ask(f"Why is {finding} being accepted?")
+        if not reason.strip():
+            _fail("No reason given, so nothing was written.", code=2)
+
+    entry = accept_file.Acceptance(
+        finding=finding,
+        reason=reason.strip(),
+        until=last_day,
+        by=by.strip() if by and by.strip() else None,
+    )
+    try:
+        accept_file.add(path, entry)
+    except accept_file.AcceptError as exc:
+        _fail(exc.message, exc.hint, code=2)
+    ui.print_accepted_entry(entry, path=_short(path), title=title, matched=matched)
+
+
 @app.command()
 def preview() -> None:
     """Show exactly what would be sent if you opt in to email delivery."""

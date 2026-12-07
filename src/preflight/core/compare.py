@@ -11,7 +11,7 @@ Nothing in this module talks to AWS. It reads two files a scan already wrote.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -47,6 +47,9 @@ class Snapshot:
     redacted: bool = False
     demo: bool = False
     version: str = ""
+    #: Findings the scan made and the account's accept file set aside, by
+    #: ID. Exports from before accepting existed have none.
+    accepted: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def label(self) -> str:
@@ -81,6 +84,7 @@ class Snapshot:
                 redacted=bool(scan.get("redacted", False)),
                 demo=bool(scan.get("demo", False)),
                 version=str(data.get("preflight", {}).get("version", "")),
+                accepted={item["id"]: item for item in data.get("accepted", ())},
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise CompareError(

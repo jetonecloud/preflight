@@ -1412,3 +1412,83 @@ def print_comparison(comparison: Any) -> None:
             "the later report has each of them in full."
         )
         console.print()
+
+
+# --- accepting findings -------------------------------------------------------
+#
+# `preflight accept` edits a file rather than reading an account, so like
+# `diff` it works from what's on disk: the accept file's entries, and the
+# exported dicts of the latest scan.
+
+
+def print_acceptances(entries: Sequence[Any], *, path: str, today: Any) -> None:
+    """Every entry in the accept file, and whether it still holds."""
+    from preflight.core.report import plural
+
+    count = len(entries)
+    console.print(
+        _indented(
+            f"[bold]{count}[/bold] {plural(count, 'finding')} accepted in [cyan]{path}[/cyan]"
+        )
+    )
+    console.print()
+    for entry in entries:
+        lapsed = entry.expired(today)
+        marker = "[yellow]![/yellow]" if lapsed else "[dim]~[/dim]"
+        console.print(_hanging(marker, f"[bold]{escape(entry.finding)}[/bold]"))
+        terms = f" [dim]({escape(entry.terms)})[/dim]" if entry.terms else ""
+        console.print(_indented(f"{escape(entry.reason)}{terms}", indent=6))
+        if lapsed:
+            console.print(
+                _indented("[yellow]That date has passed, so it counts again.[/yellow]", indent=6)
+            )
+    console.print()
+
+
+def print_acceptable(items: Sequence[Mapping[str, Any]], *, label: str) -> None:
+    """The latest scan's open findings, by the ID `preflight accept` takes."""
+    console.print(_indented(f"[dim]Open in the latest scan here ({escape(label)}):[/dim]"))
+    console.print()
+    # One ID to a line, never folded: it's there to be copied.
+    for item in items:
+        console.print(f"    [bold]{escape(str(item['id']))}[/bold]", soft_wrap=True)
+        console.print(_indented(f"[dim]{escape(str(item.get('title', '')))}[/dim]", indent=6))
+    console.print()
+
+
+def print_candidates(needle: str, items: Sequence[Mapping[str, Any]]) -> None:
+    """Several findings matched what was typed: which did you mean?"""
+    print_error(f"'{needle}' matches {len(items)} findings in the latest scan.")
+    for item in items:
+        console.print(
+            _hanging(
+                "[dim]-[/dim]",
+                f"{escape(str(item['id']))} [dim]- {escape(str(item.get('title', '')))}[/dim]",
+            )
+        )
+    print_hint(
+        "Name one in full, or accept several with a pattern: 'cost/unattached-ebs-volumes/*'"
+    )
+
+
+def print_accepted_entry(entry: Any, *, path: str, title: str | None, matched: int | None) -> None:
+    """One entry was written: say what it covers and when it takes effect."""
+    from preflight.core.report import plural
+
+    console.print(_hanging("[green]ok[/green]", f"Accepted [bold]{escape(entry.finding)}[/bold]"))
+    if title:
+        console.print(_indented(f"[dim]{escape(title)}[/dim]", indent=7))
+    if matched is not None:
+        console.print(
+            _indented(
+                f"[dim]Matches {matched} {plural(matched, 'finding')} in the latest scan.[/dim]",
+                indent=7,
+            )
+        )
+    terms = f" [dim]({escape(entry.terms)})[/dim]" if entry.terms else ""
+    console.print(_indented(f"{escape(entry.reason)}{terms}", indent=7))
+    console.print()
+    print_hint(
+        f"Written to {path}. The next scan run from here lists it under Accepted "
+        "and leaves it out of the totals."
+    )

@@ -12,7 +12,7 @@ each with the reason, and optionally the date the decision should be looked
 at again.
 
     [[accept]]
-    finding = "bus-factor/single-admin/global/123456789012"
+    finding = "bus-factor/admins-one-or-many/global/AdministratorAccess"
     reason = "One-person company until the seed round closes."
     until = 2027-03-01
 
