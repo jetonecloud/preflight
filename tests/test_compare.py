@@ -50,6 +50,7 @@ def export(
     modules: tuple[str, ...] = ("cost", "observability", "security"),
     checks: dict[str, str] | None = None,
     redacted: bool = False,
+    accepted: list[dict] | None = None,
 ) -> dict:
     findings = findings or []
     statuses = checks or {f["check"]: "ran" for f in findings} or {"unattached-ebs-volumes": "ran"}
@@ -67,6 +68,10 @@ def export(
         "modules": [{"key": key, "name": key} for key in modules],
         "checks": [{"key": key, "status": status} for key, status in statuses.items()],
         "findings": copy.deepcopy(findings),
+        "accepted": [
+            {**copy.deepcopy(entry), "accepted": {"finding": entry["id"], "reason": "Kept."}}
+            for entry in accepted or []
+        ],
     }
 
 
@@ -291,3 +296,61 @@ def test_newest_first_is_put_the_right_way_round():
     assert result.before.finished_at == EARLIER
     assert [f["id"] for f in result.fixed] == [old["id"]]
     assert [f["id"] for f in result.new] == [new["id"]]
+
+
+# --- accepted findings ------------------------------------------------------
+
+
+def snapshots(before, after):
+    return Snapshot.from_dict(before), Snapshot.from_dict(after)
+
+
+def test_a_finding_accepted_since_is_not_called_fixed():
+    from preflight.core.compare import compare
+
+    kept = item(resource="vol-0aaa", monthly=10.0)
+    decided = item(resource="vol-0bbb", monthly=100.0)
+    comparison = compare(
+        *snapshots(export([kept, decided]), export([kept], when=LATER, accepted=[decided]))
+    )
+
+    assert comparison.fixed == ()
+    assert comparison.fixed_monthly == 0.0
+    assert [entry["id"] for entry in comparison.accepted] == [decided["id"]]
+    assert comparison.accepted[0]["accepted"]["reason"] == "Kept."
+    assert comparison.accepted_monthly == 100.0
+    assert not comparison.unchanged
+    data = comparison.to_dict()
+    assert data["summary"]["accepted"] == 1
+    assert data["summary"]["fixed"] == 0
+    assert [entry["id"] for entry in data["accepted"]] == [decided["id"]]
+
+
+def test_an_acceptance_that_ran_out_makes_the_finding_still_open_not_new():
+    from preflight.core.compare import compare
+
+    back = item(resource="vol-0bbb", monthly=100.0)
+    comparison = compare(*snapshots(export([], accepted=[back]), export([back], when=LATER)))
+
+    assert comparison.new == ()
+    assert [change.id for change in comparison.still_open] == [back["id"]]
+
+
+def test_accepted_in_both_scans_is_nothing_moving():
+    from preflight.core.compare import compare
+
+    kept = item(resource="vol-0aaa")
+    decided = item(resource="vol-0bbb")
+    comparison = compare(
+        *snapshots(
+            export([kept], accepted=[decided]), export([kept], when=LATER, accepted=[decided])
+        )
+    )
+    assert comparison.unchanged
+    assert comparison.accepted == ()
+
+
+def test_an_export_from_before_accepting_existed_still_reads():
+    data = export([item()])
+    del data["accepted"]
+    assert Snapshot.from_dict(data).accepted == {}

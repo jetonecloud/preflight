@@ -196,3 +196,28 @@ def test_fail_on_new_ignores_findings_the_earlier_scan_couldnt_see(tmp_path):
     old = write(tmp_path / "old.json", export([], regions=("us-east-1",)))
     new = write(tmp_path / "new.json", export([item(region="eu-west-1")], when=LATER))
     assert invoke("diff", old, new, "--fail-on-new").exit_code == 0
+
+
+def test_accepted_gets_its_own_heading_and_its_reason(tmp_path):
+    kept = item(resource="vol-0aaa", monthly=10.0)
+    decided = item(resource="vol-0bbb", monthly=100.0)
+    old, new = pair(tmp_path, [kept, decided], [kept], accepted=[decided])
+    result = invoke("diff", old, new)
+
+    assert result.exit_code == 0, result.stderr
+    assert "$0.00/month fixed" in result.stderr
+    assert "not counted as fixed" in result.stderr
+    assert "accepted: Kept." in result.stderr
+    assert "Nothing moved" not in result.stderr
+
+
+def test_a_comparison_with_nothing_accepted_has_no_accepted_column(tmp_path):
+    kept = item(resource="vol-0aaa", monthly=10.0)
+    old, new = pair(tmp_path, [kept, item(resource="vol-0bbb")], [kept])
+    assert "Accepted" not in invoke("diff", old, new).stderr
+
+
+def test_accepting_something_does_not_trip_fail_on_new(tmp_path):
+    decided = item(resource="vol-0bbb")
+    old, new = pair(tmp_path, [decided], [], accepted=[decided])
+    assert invoke("diff", old, new, "--fail-on-new").exit_code == 0

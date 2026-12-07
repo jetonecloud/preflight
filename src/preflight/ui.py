@@ -1354,15 +1354,21 @@ def print_comparison(comparison: Any) -> None:
         console.print()
 
     table = Table(box=BOX, header_style="dim", border_style="dim")
-    for column in ("Fixed", "New", "Still open", "Changed", "Can't tell"):
-        table.add_column(column, justify="right")
-    counts = (
+    columns = ["Fixed", "New", "Still open", "Changed", "Can't tell"]
+    counts = [
         (len(comparison.fixed), "green"),
         (len(comparison.new), "red"),
         (len(comparison.still_open), "bold"),
         (len(comparison.changed), "yellow"),
         (len(comparison.unverified) + len(comparison.first_seen), "dim"),
-    )
+    ]
+    if comparison.accepted:
+        # Only when there's something in it: most comparisons have no
+        # accept file behind them, and an empty column would suggest one.
+        columns.insert(2, "Accepted")
+        counts.insert(2, (len(comparison.accepted), "cyan"))
+    for column in columns:
+        table.add_column(column, justify="right")
     table.add_row(*(Text(str(n), style=style if n else "dim") for n, style in counts))
     console.print(Padding(table, (0, 0, 0, 2), expand=False))
     console.print()
@@ -1380,6 +1386,11 @@ def print_comparison(comparison: Any) -> None:
     if comparison.new:
         print_heading("New", "not in the earlier scan")
         _print_items("[red]+[/red]", comparison.new)
+    if comparison.accepted:
+        print_heading("Accepted", "still there, and decided about - not counted as fixed")
+        for item in comparison.accepted:
+            reason = (item.get("accepted") or {}).get("reason")
+            _print_items("[cyan]~[/cyan]", [item], f"accepted: {reason}" if reason else None)
     if comparison.changed:
         print_heading("Changed", "still open, but moved")
         for change in comparison.changed:

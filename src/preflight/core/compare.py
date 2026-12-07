@@ -205,6 +205,9 @@ class Comparison:
     #: Absent before, present now - but the earlier scan didn't look where it
     #: is, so it may have been there all along. Not counted as new.
     first_seen: tuple[Unseen, ...] = ()
+    #: Open before, and in the later scan too - but set aside there by the
+    #: account's accept file. Somebody decided about it; nobody fixed it.
+    accepted: tuple[dict[str, Any], ...] = ()
     #: The files were given newest first and have been put the right way round.
     swapped: bool = False
 
@@ -235,8 +238,12 @@ class Comparison:
         return any(monthly(item) is not None for item in everything)
 
     @property
+    def accepted_monthly(self) -> float:
+        return _sum(self.accepted)
+
+    @property
     def unchanged(self) -> bool:
-        return not self.fixed and not self.new and not self.changed
+        return not self.fixed and not self.new and not self.changed and not self.accepted
 
     def to_dict(self) -> dict[str, Any]:
         """The comparison for a script: counts, money, and every finding by bucket."""
@@ -263,17 +270,20 @@ class Comparison:
                 "new": len(self.new),
                 "still_open": len(self.still_open),
                 "changed": len(self.changed),
+                "accepted": len(self.accepted),
                 "unverified": len(self.unverified),
                 "first_seen": len(self.first_seen),
                 "like_for_like": self.like_for_like,
                 "priced": self.priced,
                 "fixed_monthly_usd": round(self.fixed_monthly, 2),
                 "new_monthly_usd": round(self.new_monthly, 2),
+                "accepted_monthly_usd": round(self.accepted_monthly, 2),
                 "open_monthly_usd_before": round(self.monthly_before, 2),
                 "open_monthly_usd_after": round(self.monthly_after, 2),
             },
             "fixed": list(self.fixed),
             "new": list(self.new),
+            "accepted": list(self.accepted),
             "changed": [
                 {
                     "id": change.id,
@@ -338,9 +348,15 @@ def compare(before: Snapshot, after: Snapshot) -> Comparison:
         before, after = after, before
 
     gone: list[dict[str, Any]] = []
+    set_aside: list[dict[str, Any]] = []
     unverified: list[Unseen] = []
     for key, item in before.findings.items():
         if key in after.findings:
+            continue
+        if key in after.accepted:
+            # Still there. The later scan found it and was told to set it
+            # aside, which is a decision, not a fix - and not money saved.
+            set_aside.append(after.accepted[key])
             continue
         reason = blind_spot(item, after, before)
         if reason:
@@ -351,7 +367,7 @@ def compare(before: Snapshot, after: Snapshot) -> Comparison:
     arrived: list[dict[str, Any]] = []
     first_seen: list[Unseen] = []
     for key, item in after.findings.items():
-        if key in before.findings:
+        if key in before.findings or key in before.accepted:
             continue
         reason = blind_spot(item, before, after)
         if reason:
@@ -359,10 +375,14 @@ def compare(before: Snapshot, after: Snapshot) -> Comparison:
         else:
             arrived.append(item)
 
+    # A finding accepted last time and counted this time - the entry ran
+    # out, or was taken away - was there all along, so it's still open
+    # rather than new.
+    earlier = {**before.accepted, **before.findings}
     both = [
-        Change(before=before.findings[key], after=item)
+        Change(before=earlier[key], after=item)
         for key, item in after.findings.items()
-        if key in before.findings
+        if key in earlier
     ]
     both.sort(key=lambda change: (-(monthly(change.after) or 0.0), change.id))
     return Comparison(
@@ -371,6 +391,7 @@ def compare(before: Snapshot, after: Snapshot) -> Comparison:
         fixed=_order(gone),
         new=_order(arrived),
         still_open=tuple(both),
+        accepted=_order(set_aside),
         unverified=tuple(sorted(unverified, key=lambda unseen: unseen.id)),
         first_seen=tuple(sorted(first_seen, key=lambda unseen: unseen.id)),
         swapped=swapped,
