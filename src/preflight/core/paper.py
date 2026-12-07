@@ -64,6 +64,7 @@ def lay_out(result: ScanResult) -> Document:
     _start_here(doc, result)
     _index(doc, result)
     _detail(doc, result)
+    _accepted(doc, result)
     _checked(doc, result)
     _gaps(doc, result)
     _method(doc, result)
@@ -102,7 +103,7 @@ def _cover(doc: Document, result: ScanResult) -> None:
     the title, then the particulars as a list of labelled lines. One panel,
     for the one figure, and nothing else that needs explaining.
     """
-    from preflight.core.report import money, percent, plural
+    from preflight.core.report import accepted_sentence, money, percent, plural
 
     _masthead(doc)
 
@@ -197,6 +198,10 @@ def _cover(doc: Document, result: ScanResult) -> None:
         ],
         size=9.5,
     )
+    accepted = accepted_sentence(result)
+    if accepted:
+        doc.space(6.0)
+        doc.line(accepted, font=ITALIC, size=9, colour=pdf.DIM)
     doc.space(20.0)
 
     doc.line("Contents", font=BOLD, size=11, colour=pdf.ACCENT)
@@ -268,6 +273,8 @@ def _contents(result: ScanResult) -> list[str]:
     if result.findings:
         titles.append("Everything we found - an index of every finding")
         titles.append("The findings in full, grouped by the check that found them")
+    if result.accepted or result.lapsed or result.unused_acceptances:
+        titles.append("Accepted - found, and already decided about")
     titles.append("What was checked")
     if result.skipped or result.failed or result.notes:
         titles.append("What this scan couldn't see")
@@ -488,6 +495,88 @@ def _finding(doc: Document, number: int, finding: Any) -> None:
     doc.space(13.0)
 
 
+def _accepted(doc: Document, result: ScanResult) -> None:
+    """What the accept file set aside, with the reason given for each.
+
+    The person reading the PDF may not be the person who accepted these, so
+    the reason is printed in full: it is what stands in for the finding.
+    """
+    from preflight.core.accept import day
+    from preflight.core.report import per_month
+
+    if not (result.accepted or result.lapsed or result.unused_acceptances):
+        return
+    where = result.accept_file or "the accept file"
+    _heading(
+        doc,
+        "Accepted",
+        f"Found, and left out of the totals: {where} says each has been decided about.",
+    )
+    indent = 14.0
+    for item in result.accepted:
+        finding, entry = item.finding, item.acceptance
+        doc.ensure(56.0)
+        cost = per_month(finding.monthly_usd)
+        doc.line(f"{finding.title}  -  {cost}" if cost else finding.title, font=BOLD, size=10.5)
+        doc.line(
+            f"{finding.level.label} severity - {finding.resource.label} - "
+            f"{finding.resource.region}",
+            font=ITALIC,
+            size=8.5,
+            colour=pdf.DIM,
+            indent=indent,
+        )
+        doc.hanging(
+            "Accepted:",
+            f"{entry.reason} ({entry.terms})" if entry.terms else entry.reason,
+            size=9.5,
+            indent=indent,
+            gutter=pdf.text_width("Accepted:  ", BOLD, 9.5),
+            marker_font=BOLD,
+            marker_colour=pdf.ACCENT,
+        )
+        doc.space(9.0)
+
+    if result.lapsed:
+        doc.space(4.0)
+        doc.line(
+            "Accepted once, and counted again now the date has passed:",
+            font=ITALIC,
+            size=9,
+            colour=pdf.DIM,
+        )
+        doc.space(3.0)
+        for item in result.lapsed:
+            until = day(item.acceptance.until) if item.acceptance.until else "its date"
+            doc.hanging(
+                "-",
+                f"{item.finding.title} - accepted until {until}",
+                size=9.5,
+                gutter=10.0,
+                marker_font=BOLD,
+                marker_colour=pdf.MEDIUM,
+            )
+
+    if result.unused_acceptances:
+        doc.space(8.0)
+        doc.line(
+            f"In {where}, but not found by this scan - fixed, or the ID is mistyped:",
+            font=ITALIC,
+            size=9,
+            colour=pdf.DIM,
+        )
+        doc.space(3.0)
+        for entry in result.unused_acceptances:
+            doc.hanging(
+                "-",
+                f"{entry.finding} - {entry.reason}",
+                size=9.5,
+                gutter=10.0,
+                marker_font=BOLD,
+                marker_colour=pdf.ACCENT,
+            )
+
+
 def _checked(doc: Document, result: ScanResult) -> None:
     """Every check that ran, found nothing, or couldn't run."""
     from preflight.core.report import UNKNOWN
@@ -523,6 +612,8 @@ def _checked(doc: Document, result: ScanResult) -> None:
 def _status(outcome: Any) -> str:
     if outcome.clean:
         return "clear"
+    if outcome.ran and not outcome.findings:
+        return f"{outcome.accepted} accepted"
     if outcome.ran:
         return f"{len(outcome.findings)} to look at"
     return "skipped" if outcome.status == "skipped" else "failed"
@@ -611,6 +702,10 @@ def _method(doc: Document, result: ScanResult) -> None:
         "Preflight only ever made Get, List and Describe calls to produce this. "
         "It cannot change anything in the account, by construction.",
     )
+    if result.accepted:
+        from preflight.core.report import ACCEPTED_METHOD_NOTE
+
+        notes = (*notes[:-1], ACCEPTED_METHOD_NOTE, notes[-1])
     for number, note in enumerate(notes, start=1):
         doc.hanging(
             f"{number}.",

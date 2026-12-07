@@ -171,3 +171,34 @@ def test_a_finding_with_no_price_is_not_given_one_on_paper_either():
     assert "1 finding - looked at" in text
     assert "Worth a look" in text
     assert "Estimated saving" not in text
+
+
+# --- accepted findings ----------------------------------------------------
+
+
+def test_what_was_accepted_is_printed_with_its_reason_and_left_out_of_the_number():
+    from datetime import date
+
+    from preflight.core.accept import Acceptance
+
+    entry = Acceptance(
+        "cost/unattached-ebs-volumes/us-east-1/vol-0aaa1111bbbb2222a",
+        "Kept for the audit.",
+        date(2027, 3, 1),
+    )
+    report = result(
+        [outcome([finding(monthly=40.0), finding(resource_id="vol-0bbb", monthly=5.0)])]
+    ).accepting([entry], source="./preflight.toml")
+    text = render(report)
+
+    assert "$5.00 a month" in text
+    assert "1 more was accepted in ./preflight.toml" in text
+    assert "Accepted - found, and already decided about" in text
+    assert "Kept for the audit." in text
+    assert "until 1 March 2027" in text
+    assert "left out of every total" in text
+
+
+def test_nothing_accepted_means_no_accepted_section_on_paper():
+    text = render(result([outcome([finding()])]))
+    assert "Accepted" not in text

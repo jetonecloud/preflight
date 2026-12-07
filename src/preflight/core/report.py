@@ -405,6 +405,31 @@ def plural(count: int, singular: str, many: str | None = None) -> str:
     return singular if count == 1 else (many or f"{singular}s")
 
 
+def accepted_sentence(result: ScanResult) -> str | None:
+    """What was set aside, said where the totals are - or `None` if nothing was.
+
+    The same words in the terminal and on paper: a figure that leaves
+    something out has to say so in the same breath.
+    """
+    count = len(result.accepted)
+    if not count:
+        return None
+    where = f" in {result.accept_file}" if result.accept_file else ""
+    worth = result.accepted_monthly_usd
+    priced = f" ({money(worth)}/month between them)" if worth else ""
+    was, is_not = ("was", "isn't") if count == 1 else ("were", "aren't")
+    return f"{count} more {was} accepted{where} and {is_not} counted here{priced}."
+
+
+#: How accepting works, for the section on how the numbers were worked out.
+#: Only printed in a report that has something accepted in it.
+ACCEPTED_METHOD_NOTE = (
+    "Findings the account has accepted are still looked for and still "
+    "listed, under Accepted, with the reason given. They're left out of "
+    "every total and count in this report."
+)
+
+
 #: Severity to a terminal colour. Each one is always drawn with its word
 #: next to it - the colour is the second signal, never the only one.
 SEVERITY_STYLE: dict[str, str] = {

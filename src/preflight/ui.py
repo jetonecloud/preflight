@@ -568,17 +568,18 @@ def headline_sentence(result: Any) -> str:
     """What the scan found, in one clause. The same words wherever it's said."""
     from preflight.core.report import money, plural
 
+    accepted = f" [dim]{len(result.accepted)} more accepted.[/dim]" if result.accepted else ""
     if result.findings:
         count = len(result.findings)
         if not result.priced:
-            return f"[bold]{count}[/bold] {plural(count, 'finding')}."
+            return f"[bold]{count}[/bold] {plural(count, 'finding')}.{accepted}"
         return (
             f"[bold]{count}[/bold] {plural(count, 'finding')}, "
-            f"about [bold green]{money(result.monthly_usd)}/month[/bold green]."
+            f"about [bold green]{money(result.monthly_usd)}/month[/bold green].{accepted}"
         )
     return (
         f"[bold]Nothing worth flagging[/bold], from "
-        f"{result.examined} {plural(result.examined, 'resource')}."
+        f"{result.examined} {plural(result.examined, 'resource')}.{accepted}"
     )
 
 
@@ -727,6 +728,8 @@ def report_pages(result: Any, *, room: int | None = None) -> list[Page]:
                 )
             )
 
+    if result.accepted or result.lapsed or result.unused_acceptances:
+        pages.append(Page("Accepted", partial(print_accepted, result)))
     pages.append(Page("What was checked", partial(print_checked, result)))
     if result.skipped or result.failed or result.notes:
         pages.append(Page("What this scan couldn't see", partial(print_gaps, result)))
@@ -935,6 +938,7 @@ def print_headline(result: Any) -> None:
             )
         )
         console.print()
+        _print_accepted_note(result)
         return
 
     share = ""
@@ -971,6 +975,15 @@ def print_headline(result: Any) -> None:
     )
     console.print(Padding(table, (0, 0, 0, 2), expand=False))
     console.print()
+    _print_accepted_note(result)
+
+
+def _print_accepted_note(result: Any) -> None:
+    from preflight.core.report import accepted_sentence
+
+    sentence = accepted_sentence(result)
+    if sentence:
+        print_hint(sentence + "\n")
 
 
 def print_start_here(result: Any) -> None:
@@ -1092,6 +1105,80 @@ def _print_finding(number: int, finding: Any) -> None:
     console.print()
 
 
+def print_accepted(result: Any) -> None:
+    """What the accept file set aside, and what became of the rest of it.
+
+    Three kinds of entry, in the order a reader cares: the ones doing their
+    job, the ones whose date has passed, and the ones that matched nothing.
+    """
+    from preflight.core.accept import day
+    from preflight.core.report import per_month
+
+    where = result.accept_file or "the accept file"
+    if result.accepted:
+        console.print(
+            _indented(
+                f"[dim]Found, and left out of the totals: {escape(where)} says "
+                "each has been decided about.[/dim]"
+            )
+        )
+        console.print()
+    for item in result.accepted:
+        finding, entry = item.finding, item.acceptance
+        cost = per_month(finding.monthly_usd)
+        console.print(
+            _hanging(
+                "[dim]~[/dim]",
+                f"[bold]{escape(finding.title)}[/bold]" + (f" [dim]({cost})[/dim]" if cost else ""),
+            )
+        )
+        console.print(
+            _indented(
+                f"[dim]{escape(finding.resource.label)} - {finding.resource.region} - "
+                f"{finding.level.label} severity[/dim]",
+                indent=6,
+            )
+        )
+        terms = f" [dim]({escape(entry.terms)})[/dim]" if entry.terms else ""
+        console.print(_indented(f"[bold]Accepted:[/bold] {escape(entry.reason)}{terms}", indent=6))
+    if result.accepted:
+        console.print()
+
+    if result.lapsed:
+        console.print(
+            _indented("[dim]Accepted once, and counted again now the date has passed:[/dim]")
+        )
+        for item in result.lapsed:
+            until = day(item.acceptance.until) if item.acceptance.until else "its date"
+            console.print(
+                _hanging(
+                    "[yellow]![/yellow]",
+                    f"{escape(item.finding.title)} [dim]- accepted until {until}[/dim]",
+                )
+            )
+        console.print()
+
+    if result.unused_acceptances:
+        console.print(
+            _indented(
+                f"[dim]In {escape(where)}, but not found by this scan - fixed, "
+                "or the ID is mistyped:[/dim]"
+            )
+        )
+        for entry in result.unused_acceptances:
+            console.print(
+                _hanging(
+                    "[dim]-[/dim]", f"{escape(entry.finding)} [dim]- {escape(entry.reason)}[/dim]"
+                )
+            )
+        console.print(
+            _indented(
+                "[dim]Take one out with:[/dim] [bold]preflight accept --remove <finding>[/bold]"
+            )
+        )
+        console.print()
+
+
 def print_checked(result: Any) -> None:
     """Every check that ran, found nothing, or couldn't run."""
     from preflight.core.report import UNKNOWN
@@ -1108,6 +1195,8 @@ def print_checked(result: Any) -> None:
     for outcome in result.outcomes:
         if outcome.clean:
             status = Text("clear", style="green")
+        elif outcome.ran and not outcome.findings:
+            status = Text(f"{outcome.accepted} accepted", style="dim")
         elif outcome.ran:
             status = Text(f"{len(outcome.findings)} to look at", style="yellow")
         elif outcome.status == "skipped":
@@ -1176,6 +1265,10 @@ def print_method(result: Any) -> None:
         "Preflight only ever made Get, List and Describe calls to produce "
         "this. It cannot change anything in the account, by construction.",
     )
+    if result.accepted:
+        from preflight.core.report import ACCEPTED_METHOD_NOTE
+
+        notes = (*notes[:-1], ACCEPTED_METHOD_NOTE, notes[-1])
     for note in notes:
         console.print(_hanging("[dim]*[/dim]", f"[dim]{note}[/dim]"))
     console.print()

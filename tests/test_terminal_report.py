@@ -353,3 +353,69 @@ def test_a_finding_with_no_price_is_not_given_one():
     assert "$0.00/month" not in text
     assert "1 finding - looked at" in text
     assert "Estimated saving" not in text, "nothing priced, so no saving to estimate"
+
+
+# --- accepted findings ----------------------------------------------------
+
+
+def accepting(findings, entries):
+    return result([outcome(findings)]).accepting(entries, source="./preflight.toml")
+
+
+VOLUME = "cost/unattached-ebs-volumes/us-east-1/vol-0aaa1111bbbb2222a"
+
+
+def test_an_accepted_finding_is_listed_with_its_reason_and_not_counted():
+    from datetime import date
+
+    from preflight.core.accept import Acceptance
+
+    entry = Acceptance(VOLUME, "Kept for the audit.", date(2027, 3, 1), "maya")
+    text = render(
+        accepting([finding(monthly=40.0), finding(resource_id="vol-0bbb", monthly=5.0)], [entry])
+    )
+
+    assert "$5.00/month" in text
+    assert (
+        "1 more was accepted in ./preflight.toml and isn't counted here ($40/month between" in text
+    )
+    accepted = text[text.index("Accepted\n") :]
+    assert "Unattached volume vol-0aaa1111bbbb2222a" in accepted
+    assert "Accepted: Kept for the audit. (until 1 March 2027, by maya)" in accepted
+    assert "left out of every total" in text
+    # It isn't one of the findings in full.
+    assert "vol-0aaa1111bbbb2222a is attached to nothing" not in text
+
+
+def test_a_check_whose_only_finding_was_accepted_is_not_called_clear():
+    from preflight.core.accept import Acceptance
+
+    text = render(accepting([finding()], [Acceptance(VOLUME, "Kept.")]))
+    assert "Nothing worth flagging" in text
+    assert "1 more was accepted" in text
+    checked = text[text.index("What was checked") :]
+    assert "1 accepted" in checked
+    assert "clear" not in checked
+
+
+def test_a_lapsed_acceptance_and_an_unused_one_are_both_said():
+    from datetime import date
+
+    from preflight.core.accept import Acceptance
+
+    old = Acceptance(VOLUME, "Kept.", date(2026, 1, 1))
+    gone = Acceptance("cost/unattached-ebs-volumes/us-east-1/vol-0gone", "Old disk.")
+    text = render(accepting([finding()], [old, gone]))
+
+    assert 'Accepted until 1 January 2026 ("Kept."). That date has passed.' in text
+    accepted = text[text.index("Accepted\n") :]
+    assert "counted again now the date has passed" in accepted
+    assert "accepted until 1 January 2026" in accepted
+    assert "cost/unattached-ebs-volumes/us-east-1/vol-0gone - Old disk." in accepted
+    assert "preflight accept --remove" in accepted
+
+
+def test_a_report_with_nothing_accepted_has_no_accepted_section():
+    text = render(result([outcome([finding()])]))
+    assert "Accepted" not in text
+    assert "accepted" not in text
