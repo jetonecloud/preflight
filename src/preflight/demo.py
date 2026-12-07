@@ -8,8 +8,8 @@ thing it would mislead you about is what the tool actually does.
 
 The dates are relative to today, so the demo never looks stale, and the
 account is shaped like a real small one: a couple of regions, a handful of
-genuine findings, and several near-misses that the guards correctly leave
-alone.
+genuine findings, several near-misses that the guards correctly leave
+alone, and one finding the account has accepted.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from preflight.core.accept import ACCEPT_FILENAME, Acceptance
 from preflight.core.report import Account, ScanResult
 from preflight.core.scan import ScanContext, ScanProgress, run_module
 from preflight.core.session import AwsSession, Identity
@@ -54,6 +55,30 @@ SPEND = Spend(
 )
 
 
+#: How long the sample account's one acceptance still has to run.
+ACCEPTED_FOR_DAYS = 60
+
+
+def acceptances(now: datetime) -> tuple[Acceptance, ...]:
+    """What the sample account has decided to live with.
+
+    One finding, so the report shows what accepting looks like: the manual
+    snapshot taken before the v2 cutover is over a year old, which is
+    exactly what the check looks for - and exactly what it's for. Tagging
+    it preflight:ignore would silence it for good; accepting it puts a date
+    on the decision.
+    """
+    return (
+        Acceptance(
+            finding="cost/old-database-snapshots/us-east-1/app-prod-before-v2-cutover",
+            reason="The rollback point for the v2 cutover. "
+            "Delete it once the old schema is retired.",
+            until=(now + timedelta(days=ACCEPTED_FOR_DAYS)).date(),
+            by="maya",
+        ),
+    )
+
+
 def build(now: datetime | None = None, progress: ScanProgress | None = None) -> ScanResult:
     """Run every shipped module against the sample account and return the report.
 
@@ -88,7 +113,7 @@ def build(now: datetime | None = None, progress: ScanProgress | None = None) -> 
         ),
         notes=tuple(ctx.notes),
         demo=True,
-    )
+    ).accepting(acceptances(now), source=ACCEPT_FILENAME, today=now.date())
 
 
 # --- the fake account -----------------------------------------------------

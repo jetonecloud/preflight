@@ -263,3 +263,24 @@ def test_the_bus_factor_guards_hold_on_the_sample_account():
     assert "sam-scratch" not in owners, "a sandbox"
     assert "marketing-site" not in owners, "ignored on purpose"
     assert "main" not in owners.split("For example:")[1], "the network stack's VPC"
+
+
+def test_the_sample_has_accepted_one_finding():
+    result = report()
+    (accepted,) = result.accepted
+    assert accepted.finding.resource.id == "app-prod-before-v2-cutover"
+    assert accepted.acceptance.by == "maya"
+    assert accepted.acceptance.until > result.finished_at.date()
+    assert "app-prod-before-v2-cutover" not in found_ids(result)
+    assert not result.lapsed and not result.unused_acceptances
+    assert json.loads(result.to_json())["summary"]["accepted"] == 1
+
+
+def test_the_sample_report_shows_what_accepting_looks_like():
+    from preflight import ui
+
+    with ui.console.capture() as captured:
+        ui.print_report(report(), paged=False)
+    text = " ".join(captured.get().split())
+    assert "1 more was accepted in preflight.toml and isn't counted here" in text
+    assert "Accepted: The rollback point for the v2 cutover." in text
