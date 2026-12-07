@@ -8,10 +8,11 @@ loses what a person wrote in it.
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import pytest
-from test_report import finding, outcome
+from test_report import finding, outcome, result
 
 from preflight.core import accept
 from preflight.core.accept import Acceptance, AcceptError
@@ -255,3 +256,90 @@ def test_removing_something_that_isnt_there_changes_nothing(tmp_path):
     before = path.read_text()
     assert accept.remove(path, "nope") == 0
     assert path.read_text() == before
+
+
+# --- the scan it's applied to -------------------------------------------------
+
+
+def scan(findings, entries, **kwargs):
+    return result([outcome(findings)]).accepting(entries, source="./preflight.toml", **kwargs)
+
+
+def test_an_accepted_finding_stops_counting():
+    report = scan([finding(monthly=40.0), finding(resource_id="vol-0bbb", monthly=5.0)], [entry()])
+
+    assert [item.resource.id for item in report.findings] == ["vol-0bbb"]
+    assert report.monthly_usd == 5.0
+    assert report.by_severity == {"high": 0, "medium": 0, "low": 1}
+    assert [item.finding.id for item in report.accepted] == [VOLUME]
+    assert report.accepted_monthly_usd == 40.0
+
+
+def test_an_accepted_finding_doesnt_take_one_of_the_first_three_places():
+    findings = [finding(resource_id=f"vol-{n}", monthly=float(n)) for n in range(1, 5)]
+    report = scan(findings, [entry("cost/*/us-east-1/vol-4")])
+    assert [item.resource.id for item in report.headline] == ["vol-3", "vol-2", "vol-1"]
+
+
+def test_the_date_is_judged_on_the_day_of_the_scan_not_the_day_its_read():
+    # NOW, when the test scan finished, is 15 June 2026.
+    held = scan([finding()], [entry(until=date(2026, 6, 15))])
+    assert held.accepted and not held.findings
+    ran_out = scan([finding()], [entry(until=date(2026, 6, 14))])
+    assert ran_out.findings and ran_out.lapsed and not ran_out.accepted
+
+
+def test_the_export_keeps_what_was_accepted_and_why():
+    gone = entry("cost/unattached-ebs-volumes/us-east-1/vol-0gone", reason="Old.")
+    old = entry("cost/*/us-east-1/vol-0ccc", until=date(2026, 1, 1))
+    report = scan(
+        [finding(), finding(resource_id="vol-0bbb"), finding(resource_id="vol-0ccc")],
+        [entry(until=date(2027, 3, 1), by="maya"), gone, old],
+    )
+    data = json.loads(report.to_json())
+
+    assert data["summary"]["findings"] == 2
+    assert data["summary"]["accepted"] == 1
+    assert {item["id"] for item in data["findings"]} == {
+        "cost/unattached-ebs-volumes/us-east-1/vol-0bbb",
+        "cost/unattached-ebs-volumes/us-east-1/vol-0ccc",
+    }
+    (kept,) = data["accepted"]
+    assert kept["id"] == VOLUME
+    assert kept["estimated_monthly_savings_usd"] == 40.0
+    assert kept["accepted"] == {
+        "finding": VOLUME,
+        "reason": "Kept for the audit.",
+        "until": "2027-03-01",
+        "by": "maya",
+    }
+    assert data["acceptances"]["file"] == "./preflight.toml"
+    assert [item["finding"] for item in data["acceptances"]["unused"]] == [gone.finding]
+    (lapsed,) = data["acceptances"]["lapsed"]
+    assert lapsed["id"].endswith("vol-0ccc") and lapsed["until"] == "2026-01-01"
+    assert data["checks"][0]["accepted"] == 1
+
+
+def test_a_scan_with_no_accept_file_exports_the_same_shape():
+    data = json.loads(result([outcome([finding()])]).to_json())
+    assert data["accepted"] == []
+    assert data["acceptances"] == {"file": None, "lapsed": [], "unused": []}
+    assert data["summary"]["accepted"] == 0
+
+
+def test_redaction_reaches_what_was_accepted():
+    report = scan(
+        [finding()],
+        [entry(reason="vol-0aaa1111bbbb2222a is ops@example.com's, in 123456789012", by="maya")],
+    ).redact()
+
+    (kept,) = report.accepted
+    text = report.to_json()
+    assert "vol-0aaa1111bbbb2222a" not in text
+    assert "ops@example.com" not in text
+    assert "123456789012" not in text
+    assert "maya" not in text
+    assert (
+        kept.acceptance.finding == kept.finding.id == "cost/unattached-ebs-volumes/us-east-1/vol-1"
+    )
+    assert kept.acceptance.reason == "vol-1 is person-1's, in <account>"

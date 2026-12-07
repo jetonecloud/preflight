@@ -243,6 +243,8 @@ def test_the_json_has_the_shape_other_tools_will_read():
         "summary",
         "checks",
         "findings",
+        "accepted",
+        "acceptances",
         "notes",
         "missing_actions",
     }

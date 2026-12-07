@@ -12,11 +12,14 @@ anything: no fonts, no scripts, nothing that phones home.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from preflight import __version__
+from preflight.core.accept import Acceptance, Accepted
+from preflight.core.accept import apply as apply_acceptances
 from preflight.core.findings import (
     Finding,
     Severity,
@@ -89,6 +92,16 @@ class ScanResult:
     demo: bool = False
     redacted: bool = False
     prices_reviewed: str = PRICES_REVIEWED
+    #: Findings the account's accept file took out of the totals, each with
+    #: the entry that did it. Found and reported, not counted.
+    accepted: tuple[Accepted, ...] = ()
+    #: Findings accepted once whose date has passed. They're in `findings`
+    #: again; this is the record of why.
+    lapsed: tuple[Accepted, ...] = ()
+    #: Entries in the accept file that matched nothing this scan looked for.
+    unused_acceptances: tuple[Acceptance, ...] = ()
+    #: Where the accept file was read from, as the user would name it.
+    accept_file: str = ""
     _findings: tuple[Finding, ...] | None = field(default=None, repr=False)
 
     # --- what was found ---------------------------------------------------
@@ -196,6 +209,42 @@ class ScanResult:
 
     # --- transforms -------------------------------------------------------
 
+    def accepting(
+        self,
+        entries: Sequence[Acceptance],
+        *,
+        source: str = "",
+        today: date | None = None,
+    ) -> ScanResult:
+        """The same scan with the account's accepted findings set aside.
+
+        Everything that adds up - the headline, the totals, the severity
+        counts - comes off `outcomes`, so taking the accepted findings out
+        of those is the whole job. `today` is the day the scan finished
+        unless told otherwise, so the report of a scan doesn't change with
+        the day it's read.
+        """
+        applied = apply_acceptances(
+            self.outcomes,
+            entries,
+            today=today or self.finished_at.date(),
+            regions=self.regions,
+        )
+        return replace(
+            self,
+            outcomes=applied.outcomes,
+            accepted=self.accepted + applied.accepted,
+            lapsed=self.lapsed + applied.lapsed,
+            unused_acceptances=applied.unused,
+            accept_file=source,
+            _findings=None,
+        )
+
+    @property
+    def accepted_monthly_usd(self) -> float:
+        """What the accepted findings would have added to the monthly figure."""
+        return total_monthly([item.finding for item in self.accepted])
+
     def redact(self) -> ScanResult:
         """The same report with the account scrubbed out of it."""
         redactor = Redactor(True, account_id=self.account.id)
@@ -210,6 +259,24 @@ class ScanResult:
             for outcome in self.outcomes
         )
         findings = [finding for outcome in outcomes for finding in outcome.findings]
+
+        def scrubbed(item: Accepted) -> Accepted:
+            """The finding redacted, and the entry with nothing left to identify it.
+
+            The pattern is replaced by the redacted finding's own ID - it was
+            written in terms of the real one - and whoever decided is dropped.
+            """
+            finding = item.finding.redacted(redactor)
+            return Accepted(
+                finding,
+                replace(
+                    item.acceptance,
+                    finding=finding.id,
+                    reason=redactor.text(item.acceptance.reason),
+                    by=None,
+                ),
+            )
+
         return replace(
             self,
             account=Account(
@@ -220,6 +287,17 @@ class ScanResult:
             ),
             outcomes=outcomes,
             notes=tuple(redactor.text(note) for note in self.notes),
+            accepted=tuple(scrubbed(item) for item in self.accepted),
+            lapsed=tuple(scrubbed(item) for item in self.lapsed),
+            unused_acceptances=tuple(
+                replace(
+                    entry,
+                    finding=redactor.text(entry.finding),
+                    reason=redactor.text(entry.reason),
+                    by=None,
+                )
+                for entry in self.unused_acceptances
+            ),
             credentials="<redacted>",
             command=redactor.text(self.command),
             redacted=True,
@@ -254,6 +332,7 @@ class ScanResult:
             "spend": self.spend.to_dict() if self.spend else None,
             "summary": {
                 "findings": len(self.findings),
+                "accepted": len(self.accepted),
                 "by_severity": self.by_severity,
                 "estimated_monthly_savings_usd": round(self.monthly_usd, 2),
                 "estimated_annual_savings_usd": round(self.annual_usd, 2),
@@ -267,6 +346,16 @@ class ScanResult:
             },
             "checks": [outcome.to_dict() for outcome in self.outcomes],
             "findings": [finding.to_dict() for finding in self.findings],
+            # Found, but set aside by the account's accept file: the finding
+            # as it would have been reported, and the entry that accepted it.
+            "accepted": [item.to_dict() for item in self.accepted],
+            "acceptances": {
+                "file": self.accept_file or None,
+                "lapsed": [
+                    {"id": item.finding.id, **item.acceptance.to_dict()} for item in self.lapsed
+                ],
+                "unused": [entry.to_dict() for entry in self.unused_acceptances],
+            },
             "notes": list(self.notes),
             "missing_actions": list(self.missing_actions),
         }
