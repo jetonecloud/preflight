@@ -312,6 +312,9 @@ class CheckOutcome:
     missing_action: str | None = None
     examined: int = 0
     seconds: float = 0.0
+    #: Findings this check made that the account's accept file took out of
+    #: `findings`. Counted here so a check isn't called clear on their account.
+    accepted: int = 0
 
     @property
     def ran(self) -> bool:
@@ -320,7 +323,7 @@ class CheckOutcome:
     @property
     def clean(self) -> bool:
         """Ran, looked at something, and found nothing wrong."""
-        return self.ran and not self.findings
+        return self.ran and not self.findings and not self.accepted
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -329,6 +332,7 @@ class CheckOutcome:
             "looks_for": self.check.looks_for,
             "status": self.status,
             "findings": len(self.findings),
+            "accepted": self.accepted,
             "resources_examined": self.examined,
             "reason": self.reason,
             "missing_action": self.missing_action,
