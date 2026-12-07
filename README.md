@@ -49,7 +49,15 @@ preflight diff                  # the last two scans
 preflight diff --fail-on-new    # exit 1 if anything new turned up, for CI
 ```
 
-Other useful flags:
+Keeping something on purpose? Accept it, with a reason. It stays in the
+report under *Accepted* and out of the totals, until the date you give it:
+
+```sh
+preflight accept                # what's accepted, and what the last scan left open
+preflight accept app-prod-before-v2-cutover --reason "Rollback point for v2" --days 90
+```
+
+See [`docs/accepting.md`](docs/accepting.md). Other useful flags:
 
 ```sh
 preflight scan --list-checks                    # every check and what it needs
@@ -69,7 +77,9 @@ preflight scan --role-arn <arn> --redact        # hide account and resource IDs
 | Bus factor | Changes from one or two people, a single admin, resources with no owner | [`docs/bus-factor.md`](docs/bus-factor.md) |
 
 Cost findings show their arithmetic so you can check each figure. Tag a
-resource `preflight:ignore` to silence it.
+resource `preflight:ignore` to silence it, or
+[accept the finding](docs/accepting.md) if you can't tag it or want the
+decision to carry a reason and a date.
 
 ## Permissions and your data
 

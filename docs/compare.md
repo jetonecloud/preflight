@@ -29,6 +29,7 @@ region and resource — so matching is exact rather than fuzzy:
 | **New** | Not in the earlier scan, in the later one, and the earlier scan looked where it is |
 | **Changed** | Open in both, but its severity or its monthly figure moved |
 | **Still open** | In both. Counted, not repeated — the later report has each in full |
+| **Accepted** | Open in the earlier scan, and [accepted](accepting.md) in the later one. Not fixed, and not priced as a saving |
 | **Can't tell** | Gone or arrived, but one of the scans didn't look (below) |
 
 When anything is priced it leads with the monthly figure fixed, and what was
@@ -51,6 +52,11 @@ If not, the finding goes under **Can't tell** with the reason, and isn't
 counted or priced as fixed. The same test runs the other way: a region
 scanned for the first time doesn't make everything in it **new**, it makes
 it *seen for the first time*.
+
+Nor is an accepted finding fixed: the later scan found it and was told to
+set it aside. It's listed under **Accepted** with the reason. A finding
+accepted last time and counted this time — the entry ran out, or was
+removed — is still open, not new.
 
 Global resources — IAM users, the root user — live in no listed region, so
 narrowing `--region` on the later scan doesn't count against them.

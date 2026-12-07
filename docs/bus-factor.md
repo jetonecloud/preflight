@@ -138,9 +138,16 @@ a floor, and the finding says so.
 ## Silencing a finding
 
 These findings are about the account rather than a resource, so there's
-nothing to tag `preflight:ignore` for the first two - leave the module out
-with `--modules`, or the check out with `--only`, if a one-person account is
-exactly what you mean to have. For resources with no owner, tag the
+nothing to tag `preflight:ignore` for the first two. If a one-person account
+is exactly what you mean to have, [accept the finding](accepting.md): it
+stays in the report under its reason, out of the totals, and can come back
+on a date.
+
+```sh
+preflight accept admins-one-or-many --reason "One-person company until the seed round." --days 180
+```
+
+For resources with no owner, tag the
 resources `preflight:ignore`, or with an environment that isn't production
 (`Environment=dev`, `staging` and the like: the same tags and values the
 [Reliability Check](reliability.md#is-it-production) reads).

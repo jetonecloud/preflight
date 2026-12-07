@@ -4,7 +4,8 @@ Everything you need to build, run and poke at Preflight locally. For the
 rules a change has to follow, see [`CONTRIBUTING.md`](../CONTRIBUTING.md);
 for what the checks actually do, see
 [`cost-check.md`](cost-check.md), [`observability.md`](observability.md),
-[`security.md`](security.md), [`reliability.md`](reliability.md), [`delivery.md`](delivery.md) and [`bus-factor.md`](bus-factor.md); for comparing scans, [`compare.md`](compare.md).
+[`security.md`](security.md), [`reliability.md`](reliability.md), [`delivery.md`](delivery.md) and [`bus-factor.md`](bus-factor.md); for comparing scans, [`compare.md`](compare.md); for accepting a finding,
+[`accepting.md`](accepting.md).
 
 ## Setup, once
 
@@ -56,6 +57,21 @@ uv run preflight demo --terminal --out ./samples
 uv run preflight diff --in ./samples
 ```
 
+## Accept a finding
+
+`accept` edits `./preflight.toml` and reads the newest export in the
+directory to find what you mean, so a demo run is enough to try it. The
+demo itself doesn't read the file - its one accepted finding is built in -
+but the smoke test further down does:
+
+```sh
+uv run preflight demo --terminal --out ./samples
+uv run preflight accept --in ./samples                       # what's open, by ID
+uv run preflight accept legacy-site-elb -r "Kept." --in ./samples
+uv run preflight accept                                      # what's accepted
+uv run preflight accept --remove legacy-site-elb
+```
+
 ## Generate the read-only role
 
 Runs entirely offline — no credentials, no AWS calls. It writes a
@@ -97,6 +113,8 @@ them.
 | `--redact` | Pseudonymise account and resource identifiers |
 | `--out ./audits` | Where the JSON export goes |
 | `--no-json` | Print the report without writing the export |
+| `--accept-file decisions.toml` | The accepted findings. Default: `./preflight.toml`, if it's there |
+| `--no-accept` | Count every finding, accepted or not |
 | `--yes` | Don't ask before reading the account |
 
 ## Smoke-test the scan path without AWS
@@ -152,6 +170,7 @@ CI runs the same lint and tests, plus a check that
 | [`src/preflight/core/findings.py`](../src/preflight/core/findings.py) | `Finding`, `Severity`, `Confidence`, `Estimate` |
 | [`src/preflight/core/report.py`](../src/preflight/core/report.py) | `ScanResult` and the JSON schema |
 | [`src/preflight/core/compare.py`](../src/preflight/core/compare.py) | Reading exports back, and matching two scans for `preflight diff` |
+| [`src/preflight/core/accept.py`](../src/preflight/core/accept.py) | The accept file: reading it, applying it to a scan's outcomes, and editing it as text |
 | [`src/preflight/ui.py`](../src/preflight/ui.py) | Everything printed: the pickers, and the report and its pager |
 | [`src/preflight/core/paper.py`](../src/preflight/core/paper.py) | The same report, laid out on pages, for the PDF |
 | [`src/preflight/core/pdf.py`](../src/preflight/core/pdf.py) | The PDF writer: text, rules, tables, images, and the object graph. No dependencies |
