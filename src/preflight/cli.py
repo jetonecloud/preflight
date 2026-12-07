@@ -563,6 +563,35 @@ def _command_line(
     return " ".join(parts)
 
 
+def _acceptances(accept_file: Path | None, no_accept: bool) -> tuple[tuple[Any, ...], str]:
+    """The account's accepted findings, and where they were read from.
+
+    Read before anything else happens, so a file with a typo in it stops the
+    scan while it's still free rather than after the account has been read.
+    With no file named, `preflight.toml` in the directory the scan is run
+    from is used if it's there; not having one is the ordinary case.
+    """
+    from preflight.core import accept
+
+    if no_accept:
+        if accept_file is not None:
+            _fail("--accept-file and --no-accept ask for different things.", code=2)
+        return (), ""
+    path = accept_file or Path.cwd() / accept.ACCEPT_FILENAME
+    if not path.is_file():
+        if accept_file is not None:
+            _fail(
+                f"There's no accept file at {accept_file}.",
+                'Create one with: preflight accept <finding> --reason "..."',
+                code=2,
+            )
+        return (), ""
+    try:
+        return accept.load(path), _short(path)
+    except accept.AcceptError as exc:
+        _fail(exc.message, exc.hint, code=2)
+
+
 def _audit(
     *,
     modules: str | None,
@@ -578,6 +607,8 @@ def _audit(
     terminal: bool,
     redact: bool,
     yes: bool,
+    accept_file: Path | None = None,
+    no_accept: bool = False,
 ) -> None:
     """Read the account and report on it.
 
@@ -597,6 +628,7 @@ def _audit(
     selected = _modules_for_scan(modules)
     wanted_checks = _checks_to_run(selected, only)
     requested_regions = tuple(_tokens(regions)) if regions else ()
+    accepted, accepted_from = _acceptances(accept_file, no_accept)
 
     try:
         session = open_session(
@@ -626,6 +658,13 @@ def _audit(
         if wanted_checks is None or check.key in wanted_checks
     ]
     ui.print_plan(selected, checks, plan.regions, lookback_days=days, region_note=plan.note)
+    if accepted:
+        count = len(accepted)
+        ui.print_hint(
+            f"{accepted_from} accepts {count} {'finding' if count == 1 else 'findings'}: "
+            "anything it matches is listed with its reason, and not counted. "
+            "--no-accept counts everything.\n"
+        )
 
     # Settled before the account is read, so the last thing asked is still
     # "go" and the scan can finish on its own.
@@ -687,6 +726,8 @@ def _audit(
         spend=spend,
         notes=tuple(ctx.notes),
     )
+    if accepted:
+        result = result.accepting(accepted, source=accepted_from)
     if redact:
         result = result.redact()
     _deliver(result, out, delivery)
@@ -819,6 +860,20 @@ def scan(
     yes: Annotated[
         bool, typer.Option("--yes", "-y", help="Don't ask before reading the account.")
     ] = False,
+    accept_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--accept-file",
+            metavar="PATH",
+            help="The findings this account has accepted. "
+            "Default: ./preflight.toml, if there is one.",
+            show_default=False,
+        ),
+    ] = None,
+    no_accept: Annotated[
+        bool,
+        typer.Option("--no-accept", help="Count every finding, accepted or not."),
+    ] = False,
 ) -> None:
     """Generate the read-only IAM role, or scan an account with it.
 
@@ -874,12 +929,20 @@ def scan(
             terminal=terminal,
             redact=redact,
             yes=yes,
+            accept_file=accept_file,
+            no_accept=no_accept,
         )
         return
 
     # The other direction: flags about a report, with no scan to report on.
     # Named rather than ignored, so nobody waits for a PDF of a role template.
-    for flag, given in (("--region", bool(region)), ("--pdf", as_pdf), ("--terminal", terminal)):
+    for flag, given in (
+        ("--region", bool(region)),
+        ("--pdf", as_pdf),
+        ("--terminal", terminal),
+        ("--accept-file", accept_file is not None),
+        ("--no-accept", no_accept),
+    ):
         if given:
             ui.print_hint(
                 f"{flag} only applies to a scan. Add --role-arn (or --profile) to run one.\n"
