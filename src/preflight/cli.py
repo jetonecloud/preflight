@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
@@ -726,6 +726,7 @@ def _read_account(
     only: tuple[str, ...] | None,
     days: int,
     command: str,
+    name: str | None = None,
 ) -> Any:
     """Run the checks against one account, printing each as it finishes.
 
@@ -754,7 +755,7 @@ def _read_account(
         spend = _read_spend(session, modules, spend_reader)
 
     return ScanResult(
-        account=Account.of(session.identity),
+        account=Account.of(session.identity, name),
         regions=plan.regions,
         outcomes=tuple(outcomes),
         modules=modules,
@@ -766,6 +767,219 @@ def _read_account(
         spend=spend,
         notes=tuple(ctx.notes),
     )
+
+
+@dataclass(frozen=True)
+class _Reachable:
+    """An account we got into, and everything settled before reading it."""
+
+    entry: Any
+    session: Any
+    plan: Any
+    accepted: tuple[Any, ...]
+    accepted_from: str
+
+
+def _audit_accounts(
+    path: Path,
+    *,
+    modules: str | None,
+    regions: str | None,
+    days: int,
+    only: str | None,
+    out: Path | None,
+    no_json: bool,
+    as_pdf: bool,
+    terminal: bool,
+    redact: bool,
+    yes: bool,
+    no_accept: bool,
+) -> None:
+    """Read every account a file lists, then say what they add up to.
+
+    Every account is signed in to before any is read, so a role that can't
+    be assumed is known about while there's still somebody to ask. One that
+    fails doesn't stop the others: it's named in the overview, and the
+    command exits 1 so a script can tell a partial answer from a whole one.
+    """
+    from preflight.core import accept, accounts, aws, overview
+
+    if days < 1:
+        _fail("--days has to be at least 1.", code=2)
+    if as_pdf and terminal:
+        _fail("--pdf and --terminal ask for different things.", code=2)
+    selected = _modules_for_scan(modules)
+    wanted_checks = _checks_to_run(selected, only)
+    requested_regions = tuple(_tokens(regions)) if regions else ()
+    try:
+        entries = accounts.load(path)
+    except accounts.AccountsError as exc:
+        _fail(exc.message, exc.hint, code=2)
+    # All of them, before the first call to AWS: a typo in the last account's
+    # accept file shouldn't be found after the others have been read.
+    decisions = {
+        entry.name: _acceptances(entry.accept_file, False)
+        if entry.accept_file and not no_accept
+        else ((), "")
+        for entry in entries
+    }
+
+    ui.print_heading("Accounts", _short(path))
+    ui.console.print()
+    reachable, unread = _sign_in(entries, requested_regions, decisions)
+    ui.console.print()
+    if not reachable:
+        _fail("None of the accounts could be read.")
+
+    every_region = sorted({region for account in reachable for region in account.plan.regions})
+    ui.print_plan(selected, _planned(selected, wanted_checks), every_region, lookback_days=days)
+    if not no_accept and (Path.cwd() / accept.ACCEPT_FILENAME).is_file():
+        ui.print_hint(
+            f"./{accept.ACCEPT_FILENAME} isn't used here: a finding's ID doesn't say which "
+            "account it's in. Give an account its own with accept_file.\n"
+        )
+    count = len(reachable)
+    _confirm_reading(f"Read {count} {'account' if count == 1 else 'accounts'} now?", yes=yes)
+
+    started = datetime.now(UTC)
+    scans: list[Any] = []
+    for index, account in enumerate(reachable, start=1):
+        entry = account.entry
+        ui.console.print()
+        ui.print_account_start(index, count, entry.name)
+        try:
+            result = _read_account(
+                account.session,
+                account.plan,
+                modules=selected,
+                only=wanted_checks,
+                days=days,
+                command=_command_line(
+                    modules=selected,
+                    role_arn=entry.role_arn,
+                    profile=entry.profile,
+                    regions=",".join(entry.regions or requested_regions) or None,
+                    days=days,
+                    only=only,
+                ),
+                name=entry.name,
+            )
+        except aws.CredentialsError as exc:
+            ui.print_account_unread(entry.name, exc.message, exc.hint)
+            unread.append(overview.Unread(entry.name, exc.message, exc.hint))
+            continue
+        except KeyboardInterrupt:
+            ui.console.print()
+            kept = [file for scan in scans for file in scan.files]
+            _fail(
+                f"Stopped while reading {entry.name}.",
+                f"Already written: {', '.join(kept)}" if kept else "Nothing was written.",
+                code=130,
+            )
+        if account.accepted:
+            result = result.accepting(account.accepted, source=account.accepted_from)
+        scan = overview.AccountScan(entry.name, result)
+        if redact:
+            scan = scan.redact(len(scans) + 1)
+        files = _write_account(scan.result, out, json=not no_json, as_pdf=as_pdf)
+        scans.append(replace(scan, files=files))
+
+    if not scans:
+        _fail("None of the accounts could be read.")
+    if redact:
+        unread = [item.redact(number) for number, item in enumerate(unread, len(scans) + 1)]
+    together = overview.Overview(
+        scans=tuple(scans),
+        unread=tuple(unread),
+        started_at=started,
+        finished_at=datetime.now(UTC),
+        command=overview.REDACTED_COMMAND if redact else f"preflight scan --accounts {path.name}",
+        redacted=redact,
+    )
+    json_path = None if no_json else _short(overview.write(together, out or Path.cwd()))
+    ui.console.print()
+    if terminal:
+        for scan in together.ranked():
+            ui.print_report(scan.result, paged=False)
+    ui.print_overview(together, json_path=json_path)
+    if not as_pdf and not terminal:
+        ui.print_hint("For each account's report in full: --pdf, or --terminal to read it here.\n")
+    ui.print_scan_footer(together.seconds)
+    if together.unread:
+        missing = len(together.unread)
+        ui.print_error(
+            f"{missing} {'account' if missing == 1 else 'accounts'} couldn't be read: "
+            f"{overview.names([entry.name for entry in together.unread])}."
+        )
+        raise typer.Exit(1)
+
+
+def _sign_in(
+    entries: Sequence[Any],
+    requested_regions: tuple[str, ...],
+    decisions: dict[str, tuple[tuple[Any, ...], str]],
+) -> tuple[list[_Reachable], list[Any]]:
+    """Get into each account, and say which ones wouldn't have us."""
+    from preflight.core import aws
+    from preflight.core.overview import Unread
+    from preflight.core.session import identity_caution, open_session, resolve_regions
+
+    reachable: list[_Reachable] = []
+    unread: list[Any] = []
+    seen: dict[str, str] = {}
+
+    def give_up(entry: Any, reason: str, hint: str | None) -> None:
+        ui.print_account_unread(entry.name, reason, hint)
+        unread.append(Unread(entry.name, reason, hint))
+
+    for entry in entries:
+        wanted = entry.regions or requested_regions
+        try:
+            session = open_session(
+                profile=entry.profile,
+                role_arn=entry.role_arn,
+                external_id=entry.external_id,
+                region=wanted[0] if wanted else None,
+            )
+            identity = session.identity
+            plan = resolve_regions(session, wanted)
+        except aws.AwsError as exc:
+            give_up(entry, exc.message, exc.hint)
+            continue
+        if identity.account_id in seen:
+            # Two profiles can lead to one account, which only AWS can say.
+            give_up(
+                entry,
+                f"It's the same account as {seen[identity.account_id]} ({identity.account_id}).",
+                "Reading it again would count everything in it twice. Take one entry out.",
+            )
+            continue
+        seen[identity.account_id] = entry.name
+        ui.print_account_row(entry.name, identity.account_id, identity.arn, plan.regions)
+        caution = identity_caution(identity)
+        if caution and identity.is_root:
+            ui.print_caution(*caution)
+        if plan.note:
+            ui.print_hint(plan.note)
+        reachable.append(_Reachable(entry, session, plan, *decisions[entry.name]))
+    return reachable, unread
+
+
+def _write_account(result: Any, out: Path | None, *, json: bool, as_pdf: bool) -> tuple[str, ...]:
+    """One account's files, written as soon as it's read.
+
+    Not saved up for the end: somebody who stops after three accounts of
+    five keeps the three.
+    """
+    from preflight.core import paper, report
+
+    directory = out or Path.cwd()
+    files = []
+    if as_pdf:
+        files.append(_short(paper.write(result, directory).path))
+    if json:
+        files.append(_short(report.write(result, directory)))
+    return tuple(files)
 
 
 def _read_spend(session: Any, modules: tuple[Module, ...], reader: Any) -> Any:
@@ -842,6 +1056,15 @@ def scan(
         str | None,
         typer.Option(help="External ID, if the role's trust policy requires one."),
     ] = None,
+    accounts: Annotated[
+        Path | None,
+        typer.Option(
+            "--accounts",
+            metavar="PATH",
+            help="Scan every account listed in this file, and add them up. See docs/accounts.md.",
+            show_default=False,
+        ),
+    ] = None,
     current: Annotated[
         bool,
         typer.Option(
@@ -917,7 +1140,8 @@ def scan(
     the Get/List/Describe actions the modules you picked declare.
 
     Give it `--role-arn` (or `--profile`, or `--current`) and it runs the
-    checks instead, and prints you a report.
+    checks instead, and prints you a report. `--accounts` does that for
+    every account in a file, and adds them up.
     """
     ui.print_banner()
 
@@ -932,7 +1156,7 @@ def scan(
         _list_checks(modules)
         raise typer.Exit()
 
-    if role_arn or profile or current:
+    if accounts is not None or role_arn or profile or current:
         # Flags that only mean something when generating a role. Say so
         # rather than ignoring them, so nobody thinks --save wrote a report.
         unused = [
@@ -950,6 +1174,37 @@ def scan(
                 f"{', '.join(unused)} only applies when generating a role, "
                 "so it was ignored here.\n"
             )
+        if accounts is not None:
+            # These say how to get into one account, which is what each entry
+            # in the file is for. Picking a winner would scan the wrong thing.
+            for flag, given, instead in (
+                ("--role-arn", role_arn, "role_arn"),
+                ("--profile", profile, "profile"),
+                ("--current", current, "profile or role_arn"),
+                ("--external-id", external_id, "external_id"),
+                ("--accept-file", accept_file, "accept_file"),
+            ):
+                if given:
+                    _fail(
+                        f"{flag} is about one account, and --accounts is about several.",
+                        f"Put it in {accounts} instead, as the account's {instead}.",
+                        code=2,
+                    )
+            _audit_accounts(
+                accounts,
+                modules=modules,
+                regions=region,
+                days=days,
+                only=only,
+                out=out,
+                no_json=no_json,
+                as_pdf=as_pdf,
+                terminal=terminal,
+                redact=redact,
+                yes=yes,
+                no_accept=no_accept,
+            )
+            return
         _audit(
             modules=modules,
             profile=profile,

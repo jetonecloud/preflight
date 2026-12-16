@@ -1540,6 +1540,11 @@ def print_account_unread(name: str, reason: str, hint: str | None) -> None:
         console.print(_indented(f"[dim]{escape(hint)}[/dim]", indent=4))
 
 
+#: How many shared checks the overview spells out. Accounts built from the
+#: same templates share nearly everything, and a list of it all buries the top.
+SHARED_SHOWN = 8
+
+
 def print_overview(overview: Any, *, json_path: str | None = None) -> None:
     """Every account on one page: the total, where to start, what's shared."""
     from preflight.core.overview import names
@@ -1599,7 +1604,7 @@ def print_overview(overview: Any, *, json_path: str | None = None) -> None:
     if shared:
         print_heading("In more than one account", "often one cause, fixed once")
         console.print()
-        for item in shared:
+        for item in shared[:SHARED_SHOWN]:
             cost = per_month(item.monthly_usd)
             found = len(item.findings)
             console.print(
@@ -1610,6 +1615,11 @@ def print_overview(overview: Any, *, json_path: str | None = None) -> None:
                 )
             )
             console.print(_indented(f"[dim]{escape(names(item.accounts))}[/dim]", indent=6))
+        if len(shared) > SHARED_SHOWN:
+            rest = len(shared) - SHARED_SHOWN
+            console.print(
+                _indented(f"[dim]and {rest} more {plural(rest, 'check')}.[/dim]", indent=4)
+            )
         console.print()
 
     files = [(scan.name, path) for scan in overview.ranked() for path in scan.files]

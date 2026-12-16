@@ -10,6 +10,7 @@ from test_report import finding, outcome
 
 from preflight import ui
 from preflight.core.overview import Unread
+from preflight.modules.cost import COST
 
 
 @pytest.fixture(autouse=True)
@@ -75,3 +76,14 @@ def test_it_is_ascii_and_a_name_is_not_markup():
     text = render(overview(scanned("[red]prod", "1" * 12, outcome([finding()]))))
     assert "[red]prod" in text
     assert text.isascii()
+
+
+def test_a_long_list_of_shared_checks_is_cut_short_and_says_so():
+    def everything():
+        return [outcome([finding()], check=check) for check in COST.checks]
+
+    assert len(COST.checks) == ui.SHARED_SHOWN + 1
+    text = render(
+        overview(scanned("a", "1" * 12, *everything()), scanned("b", "2" * 12, *everything()))
+    )
+    assert "and 1 more check." in text
