@@ -1306,6 +1306,15 @@ def diff(
             help="Where to look for exports when they aren't both named. Default: here.",
         ),
     ] = None,
+    account: Annotated[
+        str | None,
+        typer.Option(
+            "--account",
+            metavar="NAME",
+            help="Compare this account's last two scans: its ID, or its name in the accounts file.",
+            show_default=False,
+        ),
+    ] = None,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Also print the comparison as JSON on stdout."),
@@ -1330,12 +1339,20 @@ def diff(
     from preflight.core.compare import CompareError, compare, latest_pair, load
 
     ui.print_banner()
+    if account and before is not None:
+        _fail(
+            "--account finds the exports to compare, and you've named one.",
+            "Give one or the other.",
+            code=2,
+        )
     try:
         if before is not None and after is not None:
             first, second = load(before), load(after)
         else:
             first, second = latest_pair(
-                directory or Path.cwd(), load(before) if before is not None else None
+                directory or Path.cwd(),
+                load(before) if before is not None else None,
+                account=account,
             )
             ui.print_hint(
                 f"Comparing {_short(first.path) if first.path else 'the earlier scan'} "
@@ -1355,11 +1372,16 @@ def diff(
         raise typer.Exit(1)
 
 
-def _latest_findings(directory: Path) -> tuple[list[dict[str, Any]], str] | None:
+def _latest_findings(
+    directory: Path, account: str | None = None
+) -> tuple[list[dict[str, Any]], str] | None:
     """The newest export's findings - open and accepted - and when it was written."""
-    from preflight.core.compare import exports_in
+    from preflight.core.compare import CompareError, exports_in, exports_of
 
-    found = exports_in(directory) if directory.is_dir() else []
+    try:
+        found = exports_of(directory, account) if account else exports_in(directory)
+    except CompareError as exc:
+        _fail(str(exc), exc.hint, code=2)
     if not found:
         return None
     newest = found[-1]
@@ -1487,6 +1509,15 @@ def accept(
         Path | None,
         typer.Option("--in", help="Where the latest scan's JSON export is. Default: here."),
     ] = None,
+    account: Annotated[
+        str | None,
+        typer.Option(
+            "--account",
+            metavar="NAME",
+            help="Look in this account's latest scan: its ID, or its name in the accounts file.",
+            show_default=False,
+        ),
+    ] = None,
 ) -> None:
     """Accept a finding: keep it in the report, with a reason, out of the totals.
 
@@ -1509,7 +1540,7 @@ def accept(
         entries = accept_file.load(path) if path.is_file() else ()
     except accept_file.AcceptError as exc:
         _fail(exc.message, exc.hint, code=2)
-    latest = _latest_findings(directory or Path.cwd())
+    latest = _latest_findings(directory or Path.cwd(), account)
 
     if finding is None:
         if remove:

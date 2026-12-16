@@ -50,6 +50,13 @@ class Snapshot:
     #: Findings the scan made and the account's accept file set aside, by
     #: ID. Exports from before accepting existed have none.
     accepted: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: What the accounts file called it, if it was scanned from one.
+    account_name: str | None = None
+
+    def is_of(self, account: str) -> bool:
+        """Whether this is a scan of `account`, given as its ID or its name."""
+        names = {self.account_id.casefold(), (self.account_name or "").casefold()}
+        return account.strip().casefold() in names - {""}
 
     @property
     def label(self) -> str:
@@ -85,6 +92,7 @@ class Snapshot:
                 demo=bool(scan.get("demo", False)),
                 version=str(data.get("preflight", {}).get("version", "")),
                 accepted={item["id"]: item for item in data.get("accepted", ())},
+                account_name=data["account"].get("name"),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise CompareError(
@@ -423,14 +431,32 @@ def exports_in(directory: Path) -> list[Snapshot]:
     return found
 
 
-def latest_pair(directory: Path, earlier: Snapshot | None = None) -> tuple[Snapshot, Snapshot]:
+def exports_of(directory: Path, account: str) -> list[Snapshot]:
+    """One account's exports, where a directory holds several accounts'."""
+    everything = exports_in(directory)
+    found = [snapshot for snapshot in everything if snapshot.is_of(account)]
+    if not found:
+        here = sorted({snapshot.account_name or snapshot.account_id for snapshot in everything})
+        raise CompareError(
+            f"No scan of '{account}' in {directory}.",
+            f"There are scans of: {', '.join(here)}."
+            if here
+            else "Pass --in with the directory scans were written to.",
+        )
+    return found
+
+
+def latest_pair(
+    directory: Path, earlier: Snapshot | None = None, *, account: str | None = None
+) -> tuple[Snapshot, Snapshot]:
     """The two scans to compare when they weren't both named.
 
     With nothing named: the newest export in `directory`, and the one before
-    it for the same account. With `earlier` named: that, and the newest
-    export of its account written after it.
+    it for the same account - or of `account`, if that's given. With
+    `earlier` named: that, and the newest export of its account written
+    after it.
     """
-    found = exports_in(directory)
+    found = exports_of(directory, account) if account else exports_in(directory)
     if earlier is not None:
         later = [
             snapshot

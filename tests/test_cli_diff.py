@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from test_compare import LATER, export, item
+from test_compare import EARLIER, LATER, export, item
 from typer.testing import CliRunner
 
 from preflight.cli import app
@@ -221,3 +221,50 @@ def test_accepting_something_does_not_trip_fail_on_new(tmp_path):
     decided = item(resource="vol-0bbb")
     old, new = pair(tmp_path, [decided], [], accepted=[decided])
     assert invoke("diff", old, new, "--fail-on-new").exit_code == 0
+
+
+# --- a directory with several accounts in it -------------------------------
+
+
+def several(tmp_path):
+    """Two scans each of two accounts, staging's written last both times."""
+    for name, number in (("production", "1"), ("staging", "2")):
+        gone = item(resource=f"vol-{name}")
+        for when, findings in ((EARLIER, [gone]), (LATER, [])):
+            data = export(findings, when=when, account=number * 12)
+            data["account"]["name"] = name
+            write(tmp_path / f"preflight-report-{name}-{when:%Y%m%d}.json", data)
+
+
+def test_an_account_can_be_picked_by_name_or_by_id(tmp_path):
+    several(tmp_path)
+    for account in ("Production", "1" * 12):
+        result = invoke("diff", "--in", tmp_path, "--account", account)
+        assert result.exit_code == 0, result.stderr
+        assert "vol-production" in result.stderr
+        assert "vol-staging" not in result.stderr
+
+
+def test_an_account_with_no_scans_here_lists_the_ones_there_are(tmp_path):
+    several(tmp_path)
+    result = invoke("diff", "--in", tmp_path, "--account", "sandbox")
+    assert result.exit_code == 2
+    assert "There are scans of: production, staging." in result.stderr
+
+
+def test_an_account_and_a_file_are_one_too_many(tmp_path):
+    old, _new = pair(tmp_path, [], [])
+    assert invoke("diff", old, "--account", "production").exit_code == 2
+
+
+def test_accept_looks_in_the_account_it_is_told_to(tmp_path, monkeypatch):
+    several(tmp_path)
+    for path in tmp_path.glob("*.json"):
+        if f"{LATER:%Y%m%d}" in path.name:
+            path.unlink()
+    monkeypatch.chdir(tmp_path)
+    args = ("accept", "vol-production", "--reason", "Kept.", "--file", "production.toml")
+    assert invoke(*args, "--account", "staging").exit_code == 2
+    result = invoke(*args, "--account", "production")
+    assert result.exit_code == 0, result.stderr
+    assert "vol-production" in (tmp_path / "production.toml").read_text(encoding="utf-8")
