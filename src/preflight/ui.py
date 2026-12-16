@@ -890,7 +890,7 @@ def print_report_header(result: Any) -> None:
         regions += f" ({', '.join(result.regions)})"
     console.print(
         _indented(
-            f"[dim]Account[/dim] [cyan]{result.account.id}[/cyan] [dim]- {regions} - "
+            f"[dim]Account[/dim] [cyan]{escape(result.account.label)}[/cyan] [dim]- {regions} - "
             f"{result.lookback_days}-day usage window[/dim]"
         )
     )

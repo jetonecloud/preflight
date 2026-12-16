@@ -55,7 +55,7 @@ class Written(NamedTuple):
 def lay_out(result: ScanResult) -> Document:
     """The report, laid out on pages, ready to render."""
     doc = Document(
-        title=f"Preflight report - account {result.account.id}",
+        title=f"Preflight report - account {result.account.label}",
         created=result.finished_at,
     )
     doc.footer(_footer_note(result))
@@ -89,7 +89,7 @@ def write(result: ScanResult, directory: Any) -> Written:
 def _footer_note(result: ScanResult) -> str:
     """The line along the bottom of every page: whose account, and when."""
     when = result.finished_at.strftime("%d %B %Y")
-    where = "Sample data" if result.demo else f"Account {result.account.id}"
+    where = "Sample data" if result.demo else f"Account {result.account.label}"
     return f"Preflight {result.version}  -  {where}  -  {when}  -  Powered by {brand.NAME}"
 
 
@@ -116,7 +116,7 @@ def _cover(doc: Document, result: ScanResult) -> None:
     _particulars(
         doc,
         (
-            ("Account", result.account.id),
+            ("Account", result.account.label),
             (
                 "Regions",
                 f"{len(result.regions)} ({', '.join(result.regions)})"

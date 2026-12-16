@@ -54,19 +54,28 @@ class Account:
     arn: str
     kind: str = "unknown"
     is_preflight_role: bool = False
+    #: What the accounts file calls it. One scanned on its own has no name.
+    name: str | None = None
+
+    @property
+    def label(self) -> str:
+        """What to call it in a report: `production (123456789012)`, or the ID."""
+        return f"{self.name} ({self.id})" if self.name else self.id
 
     @classmethod
-    def of(cls, identity: Identity) -> Account:
+    def of(cls, identity: Identity, name: str | None = None) -> Account:
         return cls(
             id=identity.account_id,
             arn=identity.arn,
             kind=identity.kind,
             is_preflight_role=identity.is_preflight_role,
+            name=name,
         )
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
+            "name": self.name,
             "identity_arn": self.arn,
             "identity_kind": self.kind,
             "is_preflight_role": self.is_preflight_role,

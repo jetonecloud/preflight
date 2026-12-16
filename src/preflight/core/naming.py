@@ -18,3 +18,7 @@ ROLE_NAME = "PreflightReadOnlyRole"
 
 #: Where a scan writes its report, with the account and a timestamp filled in.
 REPORT_STEM = "preflight-report"
+
+#: The overview of a scan of several accounts. Not a REPORT_STEM with a
+#: suffix: `preflight diff` looks for reports by that prefix.
+OVERVIEW_STEM = "preflight-accounts"
