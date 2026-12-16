@@ -1503,3 +1503,149 @@ def print_accepted_entry(entry: Any, *, path: str, title: str | None, matched: i
         f"Written to {path}. The next scan run from here lists it under Accepted "
         "and leaves it out of the totals."
     )
+
+
+# --- several accounts -------------------------------------------------------
+#
+# The overview a scan of several accounts ends with. Each account's report
+# has the detail; this says which one to open, so it stays to a screen or two.
+
+
+def print_account_start(index: int, total: int, label: str) -> None:
+    """A heading over one account's checks, as they run."""
+    console.print(
+        _indented(f"[cyan]{index} of {total}[/cyan] [bold]{escape(label)}[/bold]", indent=0)
+    )
+
+
+def print_account_row(name: str, account: str, identity: str, regions: Sequence[str]) -> None:
+    """One account the scan is about to read: who it is, and how we got in."""
+    where = ", ".join(regions) if len(regions) <= 4 else f"{len(regions)} regions"
+    console.print(
+        _hanging(
+            "[green]+[/green]",
+            f"[bold]{escape(name)}[/bold] [cyan]{account}[/cyan] [dim]- {where}[/dim]",
+            indent=2,
+        )
+    )
+    console.print(_indented(f"[dim]as {escape(identity)}[/dim]", indent=4))
+
+
+def print_account_unread(name: str, reason: str, hint: str | None) -> None:
+    """One account that won't be in the totals, and why."""
+    console.print(
+        _hanging("[red]x[/red]", f"[bold]{escape(name)}[/bold] - {escape(reason)}", indent=2)
+    )
+    if hint:
+        console.print(_indented(f"[dim]{escape(hint)}[/dim]", indent=4))
+
+
+def print_overview(overview: Any, *, json_path: str | None = None) -> None:
+    """Every account on one page: the total, where to start, what's shared."""
+    from preflight.core.overview import names
+    from preflight.core.report import money, per_month, plural
+
+    read = len(overview.scans)
+    everyone = read + len(overview.unread)
+    print_heading("All accounts", f"{read} of {everyone} read")
+    console.print()
+    if overview.redacted:
+        print_hint("Redacted: names and identifiers have been replaced with pseudonyms.\n")
+
+    count = len(overview.findings)
+    if not count:
+        console.print(_indented("[bold]Nothing worth flagging[/bold] in the accounts read."))
+    elif overview.priced:
+        console.print(
+            _indented(
+                f"[bold]{count}[/bold] {plural(count, 'finding')}, about "
+                f"[bold green]{money(overview.monthly_usd)}/month[/bold green] "
+                f"[dim]({money(overview.annual_usd)}/year)[/dim]"
+            )
+        )
+    else:
+        console.print(_indented(f"[bold]{count}[/bold] {plural(count, 'finding')}"))
+    if overview.accepted:
+        console.print(_indented(f"[dim]{overview.accepted} more accepted, and not counted.[/dim]"))
+    console.print()
+    _overview_table(overview)
+
+    if overview.unread:
+        print_heading("Not read", "missing from every figure here")
+        console.print()
+        for entry in overview.unread:
+            print_account_unread(entry.name, entry.reason, entry.hint)
+        console.print()
+
+    if overview.headline:
+        print_heading("Start here")
+        console.print()
+        for index, item in enumerate(overview.headline, start=1):
+            finding = item.finding
+            cost = per_month(finding.monthly_usd)
+            console.print(
+                _hanging(
+                    f"[cyan]{index}.[/cyan]",
+                    f"[bold]{escape(finding.title)}[/bold]"
+                    + (f" [dim]({cost})[/dim]" if cost else ""),
+                )
+            )
+            place = f"{item.account} - {finding.resource.label} - {finding.resource.region}"
+            console.print(_indented(f"[dim]{escape(place)}[/dim]", indent=7))
+            console.print(_indented(escape(finding.recommendation), indent=7))
+        console.print()
+
+    shared = overview.shared()
+    if shared:
+        print_heading("In more than one account", "often one cause, fixed once")
+        console.print()
+        for item in shared:
+            cost = per_month(item.monthly_usd)
+            found = len(item.findings)
+            console.print(
+                _hanging(
+                    "[yellow]![/yellow]",
+                    f"[bold]{escape(item.check.title)}[/bold] [dim]- {found} "
+                    f"{plural(found, 'finding')}{f', {cost}' if cost else ''}[/dim]",
+                )
+            )
+            console.print(_indented(f"[dim]{escape(names(item.accounts))}[/dim]", indent=6))
+        console.print()
+
+    files = [(scan.name, path) for scan in overview.ranked() for path in scan.files]
+    if files or json_path:
+        print_heading("Reports")
+        console.print()
+        for name, path in files:
+            console.print(_indented(f"[dim]{escape(name)}[/dim] [cyan]{escape(path)}[/cyan]"))
+        if json_path:
+            console.print(_indented(f"[dim]this overview[/dim] [cyan]{escape(json_path)}[/cyan]"))
+        console.print()
+
+
+def _overview_table(overview: Any) -> None:
+    """One row to an account, in the order to open their reports."""
+    from preflight.core.report import money
+
+    if not overview.scans:
+        return
+    table = Table(box=BOX, header_style="dim", border_style="dim")
+    table.add_column("Account", style="bold", overflow="fold")
+    for column in ("High", "Medium", "Low", "$/month", "Checks run"):
+        table.add_column(column, justify="right", no_wrap=True)
+    styles = {"high": "red", "medium": "yellow", "low": "cyan"}
+    for scan in overview.ranked():
+        result = scan.result
+        counts = result.by_severity
+        ran = f"{len(result.ran)} of {len(result.outcomes)}"
+        table.add_row(
+            Text(scan.name),
+            *(
+                Text(str(counts[level]), style=style if counts[level] else "dim")
+                for level, style in styles.items()
+            ),
+            Text(money(result.monthly_usd if result.priced else None)),
+            Text(ran, style="yellow" if scan.incomplete else ""),
+        )
+    console.print(Padding(table, (0, 0, 0, 2), expand=False))
+    console.print()
