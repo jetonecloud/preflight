@@ -13,6 +13,10 @@ preflight diff preflight-report-<acct>-<old>.json   # that scan, and the newest 
 preflight diff old.json new.json                    # exactly these two
 ```
 
+With [several accounts'](accounts.md) exports in one directory, say which:
+`preflight diff --account production`, by its name in the accounts file or its
+ID.
+
 With no files named, it takes the newest export in the directory and the one
 before it for the same account, and says which two it picked. PDFs, files
 that aren't exports, and redacted exports are passed over. Given newest

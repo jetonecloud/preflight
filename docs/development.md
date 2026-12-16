@@ -116,6 +116,7 @@ them.
 | `--accept-file decisions.toml` | The accepted findings. Default: `./preflight.toml`, if it's there |
 | `--no-accept` | Count every finding, accepted or not |
 | `--yes` | Don't ask before reading the account |
+| `--accounts accounts.toml` | Every account in the file, instead of one. See [`accounts.md`](accounts.md) |
 
 ## Smoke-test the scan path without AWS
 
@@ -170,6 +171,8 @@ CI runs the same lint and tests, plus a check that
 | [`src/preflight/core/findings.py`](../src/preflight/core/findings.py) | `Finding`, `Severity`, `Confidence`, `Estimate` |
 | [`src/preflight/core/report.py`](../src/preflight/core/report.py) | `ScanResult` and the JSON schema |
 | [`src/preflight/core/compare.py`](../src/preflight/core/compare.py) | Reading exports back, and matching two scans for `preflight diff` |
+| [`src/preflight/core/accounts.py`](../src/preflight/core/accounts.py) | Reading the accounts file for `--accounts` |
+| [`src/preflight/core/overview.py`](../src/preflight/core/overview.py) | Several accounts' scans added up, and the overview's JSON |
 | [`src/preflight/core/accept.py`](../src/preflight/core/accept.py) | The accept file: reading it, applying it to a scan's outcomes, and editing it as text |
 | [`src/preflight/ui.py`](../src/preflight/ui.py) | Everything printed: the pickers, and the report and its pager |
 | [`src/preflight/core/paper.py`](../src/preflight/core/paper.py) | The same report, laid out on pages, for the PDF |
@@ -186,4 +189,5 @@ CI runs the same lint and tests, plus a check that
 | [`docs/reliability.md`](reliability.md) | The same for the Reliability Check |
 | [`docs/delivery.md`](delivery.md) | The same for the Delivery Check |
 | [`docs/bus-factor.md`](bus-factor.md) | The same for the Bus Factor Check |
+| [`docs/accounts.md`](accounts.md) | Scanning several accounts in one run |
 | [`docs/release.md`](release.md) | How a tag becomes binaries, a wheel, an image and a formula |

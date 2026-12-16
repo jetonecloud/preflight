@@ -53,6 +53,7 @@ wherever you keep your scans; it's meant to be read by the next person.
 | `--by maya` | Who decided. Printed next to the reason |
 | `--file decisions.toml` | Another accept file. Default: `./preflight.toml` |
 | `--in ./audits` | Where the latest scan's JSON export is. Default: here |
+| `--account production` | Which account's latest scan, where the directory has [several](accounts.md) |
 | `--remove` | Take the finding's entry out instead |
 
 If what you typed matches several findings, nothing is written and the

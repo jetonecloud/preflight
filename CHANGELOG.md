@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **Scanning several accounts.** `preflight scan --accounts accounts.toml` reads every account listed in a file, writes a report for each, and prints one overview: the total, the accounts in the order to open them, the first three things to fix anywhere, and the checks that found something in more than one account. See [`docs/accounts.md`](docs/accounts.md).
+  - Each entry names a role to assume or a profile, and optionally its regions, external ID and accept file. Reading is strict, and there's nowhere to put an access key.
+  - It signs in to every account before reading any. One that can't be read doesn't stop the others: the overview names it and why, and the command exits 1.
+  - Two entries that lead to the same account are counted once. Each account's files are written as it finishes, so stopping halfway keeps what was read.
+  - `./preflight.toml` isn't applied to several accounts, since a finding's ID doesn't say which account it's in. Each account can have its own `accept_file`.
+  - The overview is exported too, as `preflight-accounts-<timestamp>.json` (`schema_version: 1`). With `--redact`, accounts become `account-1`, `account-2`.
+  - `preflight diff` and `preflight accept` take `--account`, a name or an ID, for a directory with several accounts' exports in it. An account's export gains `account.name`, an added field.
 - **Accepting a finding.** For the findings you've decided to live with, when tagging the resource `preflight:ignore` isn't possible - a finding about the whole account, or an account you can only read - or when the decision should carry a reason and a date. `preflight accept <finding> --reason "..."` writes an entry to `./preflight.toml`, and a scan run from that directory lists what it accepts under **Accepted**, with the reason, and leaves it out of the monthly figure, the severity counts and the three things to do first. See [`docs/accepting.md`](docs/accepting.md).
   - Name a finding by anything that picks it out of the latest scan - part of its ID, the resource's ID, its name - or accept several with a pattern (`cost/unattached-ebs-volumes/*`). What matches several findings is refused with the list.
   - `--until 2027-03-01` or `--days 90` puts a date on it. When the date passes, the finding counts again, with a line of evidence saying it was accepted and until when. `--by` records who decided.
@@ -50,6 +57,7 @@ All notable changes to this project are documented in this file. The format is b
 - `preflight demo` runs it too, against a sample account with a muted staging alarm, database alarms sent to a topic whose email nobody confirmed, an unwatched database in Ireland, and Lambda logs kept since launch — each next to a near-miss the guards correctly leave alone.
 
 ### Fixed
+- `--redact` left the profile's name in the command a report was made with. Profiles tend to be named after the account.
 - `--redact` left email addresses in place - Identity Center usernames, and the value of many Owner tags - so a report shared to be anonymous could still say who held the keys. They now get a stable pseudonym (`person-1`) like any other identifier.
 - `s3:ListAllMyBuckets` and `s3:GetBucketPublicAccessBlock` are called by their S3 operation names (`ListBuckets`, `GetPublicAccessBlock`), which the IAM names don't match.
 - Findings without a dollar figure no longer get one. The report printed `-/month` after them, `$0.00/month` above a check that prices nothing, and an "Estimated saving" of zero for a scan that found plenty. Now the figure is left out, and a report with nothing priced leads with how many findings it has — in the terminal and in the PDF.

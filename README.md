@@ -39,6 +39,14 @@ preflight demo     # see a sample report, no account needed
 Preflight lists every call it will make and asks first. Don't want a role?
 Use `--profile my-profile` or `--current`.
 
+Got several accounts? List them in a file. You get a report for each and one
+overview: the total, where to start, and what's wrong in more than one place.
+See [`docs/accounts.md`](docs/accounts.md).
+
+```sh
+preflight scan --accounts accounts.toml
+```
+
 ## Reports
 
 The report shows in the terminal by default. Add `--pdf` for a PDF. A JSON
