@@ -535,6 +535,13 @@ def _checks_to_run(selected: tuple[Module, ...], only: str | None) -> tuple[str,
     return wanted
 
 
+def _planned(selected: tuple[Module, ...], only: tuple[str, ...] | None) -> list[Any]:
+    """The checks a scan will run, in module order."""
+    return [
+        check for module in selected for check in module.checks if only is None or check.key in only
+    ]
+
+
 def _command_line(
     *,
     modules: tuple[Module, ...],
@@ -617,9 +624,6 @@ def _audit(
     we're about to read before reading any of it.
     """
     from preflight.core import aws
-    from preflight.core import spend as spend_reader
-    from preflight.core.report import Account, ScanResult
-    from preflight.core.scan import ScanContext, ScanProgress, run_module
     from preflight.core.session import identity_caution, open_session, resolve_regions
 
     if days < 1:
@@ -651,12 +655,7 @@ def _audit(
     except aws.AwsError as exc:
         _fail(exc.message, exc.hint)
 
-    checks = [
-        check
-        for module in selected
-        for check in module.checks
-        if wanted_checks is None or check.key in wanted_checks
-    ]
+    checks = _planned(selected, wanted_checks)
     ui.print_plan(selected, checks, plan.regions, lookback_days=days, region_note=plan.note)
     if accepted:
         count = len(accepted)
@@ -675,62 +674,98 @@ def _audit(
         ask=_interactive() and not yes,
     )
 
-    if not yes:
-        if not _interactive():
-            # No one to ask. Say so rather than hanging or quietly assuming.
-            ui.print_hint("Nothing to ask on, so going ahead. Use --yes to make that explicit.\n")
-        elif not _confirm("Read the account now?", default=True):
-            ui.print_error("Nothing was read.")
-            raise typer.Exit(1)
+    _confirm_reading("Read the account now?", yes=yes)
     ui.console.print()
 
-    started = datetime.now(UTC)
-    ctx = ScanContext(session, regions=plan.regions, lookback_days=days)
-    if plan.note:
-        ctx.note(plan.note)
-
-    outcomes = []
     try:
-        with ui.scanning() as status:
-            progress = ScanProgress(
-                on_check_start=lambda check: status.update(f"[dim]{check.title}...[/dim]"),
-                on_check_done=lambda outcome: ui.print_check_result(outcome.check.title, outcome),
-            )
-            for module in selected:
-                outcomes.extend(run_module(ctx, module, progress=progress, only=wanted_checks))
-            status.update("[dim]Looking up last month's bill...[/dim]")
-            spend = _read_spend(session, selected, spend_reader)
+        result = _read_account(
+            session,
+            plan,
+            modules=selected,
+            only=wanted_checks,
+            days=days,
+            command=_command_line(
+                modules=selected,
+                role_arn=role_arn,
+                profile=profile,
+                regions=regions,
+                days=days,
+                only=only,
+            ),
+        )
     except aws.CredentialsError as exc:
         _fail(exc.message, exc.hint)
     except KeyboardInterrupt:
         ui.console.print()
         _fail("Stopped. Nothing was written.", code=130)
 
-    result = ScanResult(
-        account=Account.of(identity),
-        regions=plan.regions,
-        outcomes=tuple(outcomes),
-        modules=selected,
-        started_at=started,
-        finished_at=datetime.now(UTC),
-        lookback_days=days,
-        credentials=session.source,
-        command=_command_line(
-            modules=selected,
-            role_arn=role_arn,
-            profile=profile,
-            regions=regions,
-            days=days,
-            only=only,
-        ),
-        spend=spend,
-        notes=tuple(ctx.notes),
-    )
     if accepted:
         result = result.accepting(accepted, source=accepted_from)
     if redact:
         result = result.redact()
     _deliver(result, out, delivery)
+
+
+def _confirm_reading(question: str, *, yes: bool) -> None:
+    """The last question before anything is read, or a line saying nobody was asked."""
+    if yes:
+        return
+    if not _interactive():
+        # No one to ask. Say so rather than hanging or quietly assuming.
+        ui.print_hint("Nothing to ask on, so going ahead. Use --yes to make that explicit.\n")
+    elif not _confirm(question, default=True):
+        ui.print_error("Nothing was read.")
+        raise typer.Exit(1)
+
+
+def _read_account(
+    session: Any,
+    plan: Any,
+    *,
+    modules: tuple[Module, ...],
+    only: tuple[str, ...] | None,
+    days: int,
+    command: str,
+) -> Any:
+    """Run the checks against one account, printing each as it finishes.
+
+    Everything that had to be asked has been by now. What can still go wrong
+    - credentials that stop working, somebody pressing Ctrl-C - is the
+    caller's to answer, since what's lost depends on what else was read.
+    """
+    from preflight.core import spend as spend_reader
+    from preflight.core.report import Account, ScanResult
+    from preflight.core.scan import ScanContext, ScanProgress, run_module
+
+    started = datetime.now(UTC)
+    ctx = ScanContext(session, regions=plan.regions, lookback_days=days)
+    if plan.note:
+        ctx.note(plan.note)
+
+    outcomes: list[Any] = []
+    with ui.scanning() as status:
+        progress = ScanProgress(
+            on_check_start=lambda check: status.update(f"[dim]{check.title}...[/dim]"),
+            on_check_done=lambda outcome: ui.print_check_result(outcome.check.title, outcome),
+        )
+        for module in modules:
+            outcomes.extend(run_module(ctx, module, progress=progress, only=only))
+        status.update("[dim]Looking up last month's bill...[/dim]")
+        spend = _read_spend(session, modules, spend_reader)
+
+    return ScanResult(
+        account=Account.of(session.identity),
+        regions=plan.regions,
+        outcomes=tuple(outcomes),
+        modules=modules,
+        started_at=started,
+        finished_at=datetime.now(UTC),
+        lookback_days=days,
+        credentials=session.source,
+        command=command,
+        spend=spend,
+        notes=tuple(ctx.notes),
+    )
 
 
 def _read_spend(session: Any, modules: tuple[Module, ...], reader: Any) -> Any:
