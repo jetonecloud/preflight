@@ -35,6 +35,9 @@ IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 #: tag names an owner - so they're who a report about people is full of.
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
+#: A profile named on a command line. Free text, up to the next option.
+PROFILE_OPTION = re.compile(r"(--profile) .+?(?= --|$)")
+
 ACCOUNT_PLACEHOLDER = "<account>"
 IP_PLACEHOLDER = "<ip>"
 
@@ -47,9 +50,18 @@ class Redactor:
     appendix.
     """
 
-    def __init__(self, active: bool = False, *, account_id: str | None = None) -> None:
+    def __init__(
+        self,
+        active: bool = False,
+        *,
+        account_id: str | None = None,
+        placeholder: str = ACCOUNT_PLACEHOLDER,
+    ) -> None:
         self.active = active
         self._account_id = account_id
+        #: What this account is called. Several accounts redacted together
+        #: each need their own, or the reader can't tell them apart.
+        self._placeholder = placeholder
         self._aliases: dict[str, str] = {}
         self._counts: dict[str, int] = {}
 
@@ -70,7 +82,13 @@ class Redactor:
         return None if self.active else value
 
     def account(self, value: str) -> str:
-        return ACCOUNT_PLACEHOLDER if self.active else value
+        return self._placeholder if self.active else value
+
+    def command(self, value: str) -> str:
+        """A command line, without the profile: people name those after accounts."""
+        if not self.active:
+            return value
+        return self.text(PROFILE_OPTION.sub(r"\1 <redacted>", value))
 
     def text(self, value: str) -> str:
         """Scrub a sentence: IDs we've already seen, account numbers, addresses.
@@ -90,7 +108,7 @@ class Redactor:
         scrubbed = EMAIL.sub(lambda match: self.identifier(match.group(0), "person"), scrubbed)
         scrubbed = RESOURCE_ID.sub(lambda match: self.identifier(match.group(0)), scrubbed)
         if self._account_id:
-            scrubbed = scrubbed.replace(self._account_id, ACCOUNT_PLACEHOLDER)
+            scrubbed = scrubbed.replace(self._account_id, self._placeholder)
         scrubbed = ACCOUNT_ID.sub(ACCOUNT_PLACEHOLDER, scrubbed)
         return IPV4.sub(IP_PLACEHOLDER, scrubbed)
 

@@ -118,3 +118,27 @@ def test_names_read_as_a_sentence():
     assert names(["a"]) == "a"
     assert names(["a", "b"]) == "a and b"
     assert names(["a", "b", "c"]) == "a, b and c"
+
+
+# --- redaction ------------------------------------------------------------
+
+
+def test_redacted_accounts_stay_apart_and_lose_their_names():
+    scans = [
+        scanned(name, number * 12, outcome([finding()])).redact(index)
+        for index, (name, number) in enumerate((("production", "1"), ("staging", "2")), start=1)
+    ]
+    missing = Unread("sandbox", "No profile called 'acme-sandbox'.", "Try acme.").redact(3)
+    hidden = replace(overview(*scans, unread=[missing]), redacted=True)
+    text = hidden.to_json() + "".join(scan.result.to_json() for scan in hidden.scans)
+    for secret in ("production", "staging", "sandbox", "acme", "1" * 12, "2" * 12):
+        assert secret not in text
+    assert [scan.result.account.id for scan in hidden.scans] == ["account-1", "account-2"]
+    stems = {scan.result.filename_stem() for scan in hidden.scans}
+    assert len(stems) == 2, "two redacted reports must not overwrite each other"
+
+
+def test_a_redacted_account_does_not_name_its_accept_file():
+    scan = scanned("production", "1" * 12, outcome())
+    scan = replace(scan, result=replace(scan.result, accept_file="./production.toml"))
+    assert "production" not in scan.redact(1).result.to_json()

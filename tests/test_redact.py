@@ -21,3 +21,13 @@ def test_account_ids_and_resource_ids_still_go():
 
 def test_an_inactive_redactor_leaves_everything():
     assert Redactor(False).text("ana@example.com") == "ana@example.com"
+
+
+def test_a_profile_is_taken_out_of_the_command():
+    redactor = Redactor(True)
+    command = "preflight scan --modules cost --profile acme prod --region us-east-1"
+    assert redactor.command(command) == (
+        "preflight scan --modules cost --profile <redacted> --region us-east-1"
+    )
+    assert redactor.command("preflight scan --profile acme").endswith("--profile <redacted>")
+    assert Redactor(False).command(command) == command

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -34,6 +34,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: Bump this when the JSON changes shape in a way a reader would notice.
 SCHEMA_VERSION = 1
 
+#: The command without the name of the accounts file.
+REDACTED_COMMAND = "preflight scan --accounts <redacted>"
+
 
 @dataclass(frozen=True)
 class AccountScan:
@@ -48,6 +51,16 @@ class AccountScan:
         """Checks that were meant to run in this account and didn't."""
         return len(self.result.skipped) + len(self.result.failed)
 
+    def redact(self, number: int) -> AccountScan:
+        """The same scan of `account-1`, with nothing left to say who that is.
+
+        One account at a time, because each one's files are written as soon
+        as it's read. The accept file's path goes too: it's usually named
+        after the account.
+        """
+        name = f"account-{number}"
+        return replace(self, name=name, result=replace(self.result.redact(name), accept_file=""))
+
 
 @dataclass(frozen=True)
 class Unread:
@@ -59,6 +72,11 @@ class Unread:
 
     def to_dict(self) -> dict[str, Any]:
         return {"name": self.name, "reason": self.reason, "hint": self.hint}
+
+    def redact(self, number: int) -> Unread:
+        """Why it wasn't read is dropped rather than scrubbed: it's a sentence
+        about a role or a profile, and those are named however people like."""
+        return Unread(f"account-{number}", "It couldn't be read.")
 
 
 @dataclass(frozen=True)

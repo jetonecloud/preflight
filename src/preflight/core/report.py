@@ -29,7 +29,7 @@ from preflight.core.findings import (
 )
 from preflight.core.naming import REPORT_STEM
 from preflight.core.pricing import PRICES_REVIEWED
-from preflight.core.redact import Redactor
+from preflight.core.redact import ACCOUNT_PLACEHOLDER, Redactor
 from preflight.core.scan import CheckOutcome
 from preflight.core.spend import Spend
 from preflight.modules.base import Module
@@ -254,9 +254,12 @@ class ScanResult:
         """What the accepted findings would have added to the monthly figure."""
         return total_monthly([item.finding for item in self.accepted])
 
-    def redact(self) -> ScanResult:
-        """The same report with the account scrubbed out of it."""
-        redactor = Redactor(True, account_id=self.account.id)
+    def redact(self, account: str = ACCOUNT_PLACEHOLDER) -> ScanResult:
+        """The same report with the account scrubbed out of it.
+
+        `account` is what to call it instead, for a scan of several.
+        """
+        redactor = Redactor(True, account_id=self.account.id, placeholder=account)
         # Redact once, through the outcomes, then derive the flat list from
         # them - so a finding can't end up with one pseudonym in the headline
         # and another in its section.
@@ -308,7 +311,7 @@ class ScanResult:
                 for entry in self.unused_acceptances
             ),
             credentials="<redacted>",
-            command=redactor.text(self.command),
+            command=redactor.command(self.command),
             redacted=True,
             _findings=rank(findings),
         )
