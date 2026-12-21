@@ -1282,9 +1282,14 @@ def print_scan_footer(seconds: float) -> None:
     print_book_a_call()
 
 
-def print_reopened_footer(path: str) -> None:
-    """The last line of a report that came from a file, not from an account."""
-    console.print(f"  [dim]Read from {escape(path)}. No AWS calls were made.[/dim]")
+def print_reopened_footer(path: str | None) -> None:
+    """The last line of a report that came from a file, not from an account.
+
+    `path` is left out of a redacted one: an export's name has the account
+    number in it, and this is the end that gets copied along with the report.
+    """
+    source = f"Read from {escape(path)}." if path else "Read from a saved scan."
+    console.print(f"  [dim]{source} No AWS calls were made.[/dim]")
     print_book_a_call()
 
 

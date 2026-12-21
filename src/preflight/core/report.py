@@ -18,7 +18,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from preflight import __version__
-from preflight.core.accept import Acceptance, Accepted
+from preflight.core.accept import ACCEPT_FILENAME, Acceptance, Accepted
 from preflight.core.accept import apply as apply_acceptances
 from preflight.core.findings import (
     Finding,
@@ -318,6 +318,11 @@ class ScanResult:
             ),
             credentials="<redacted>",
             command=redactor.command(self.command),
+            # Named after the account as often as not, unless it's the one
+            # every scan looks for.
+            accept_file=(
+                self.accept_file if self.accept_file.removeprefix("./") == ACCEPT_FILENAME else ""
+            ),
             redacted=True,
             _findings=rank(findings),
         )

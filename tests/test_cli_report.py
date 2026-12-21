@@ -144,3 +144,51 @@ def test_a_scan_says_how_to_get_the_pdf_later(workdir):
     result = runner.invoke(app, ["demo", "--out", str(workdir)], env=ENV)
     (path,) = workdir.glob("*.json")
     assert f"preflight report ./{path.name} --pdf" in result.stderr
+
+
+# --- a copy to share ----------------------------------------------------------
+
+
+def test_a_redacted_copy_has_no_account_in_it(workdir, sample):
+    path = scanned(sample, workdir, name="zenith-production")
+    before = path.read_bytes()
+    result = invoke(path, "--redact", "--json", "--pdf", "--out", workdir / "share")
+    assert result.exit_code == 0, result.stderr
+    shared = sorted((workdir / "share").iterdir())
+    assert [item.suffix for item in shared] == [".json", ".pdf"]
+    for item in shared:
+        assert b"123456789012" not in item.read_bytes()
+        assert b"zenith" not in item.read_bytes()
+        assert "123456789012" not in item.name
+    assert path.read_bytes() == before, "the original isn't touched"
+
+
+def test_a_redacted_report_on_screen_ends_without_the_file_name(workdir, sample):
+    result = invoke(scanned(sample, workdir), "--redact")
+    assert result.exit_code == 0
+    _opening, _, printed = result.stderr.partition("Done.")
+    assert "123456789012" not in printed
+    assert "Read from a saved scan" in printed
+    assert len(list(workdir.iterdir())) == 1
+
+
+def test_an_export_already_redacted_is_not_redacted_twice(workdir, sample):
+    hidden = sample.redact()
+    path = report_module.write(hidden, workdir)
+    result = invoke(path, "--redact", "--pdf")
+    assert result.exit_code == 0, result.stderr
+    assert "left as it is" in result.stderr
+    assert path.with_suffix(".pdf").read_bytes() == paper.build(hidden)
+
+
+def test_json_alone_would_only_copy_the_file(workdir, sample):
+    result = invoke(scanned(sample, workdir), "--json")
+    assert result.exit_code == 2
+    assert "Add --redact" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "path, shown", [("./preflight.toml", "./preflight.toml"), ("./acme.toml", "")]
+)
+def test_an_accept_file_named_after_the_account_goes_too(sample, path, shown):
+    assert replace(sample, accept_file=path).redact().accept_file == shown

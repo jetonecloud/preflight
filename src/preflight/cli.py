@@ -1405,6 +1405,15 @@ def report(
     terminal: Annotated[
         bool, typer.Option("--terminal", help="Print it here. This is the default.")
     ] = False,
+    redact: Annotated[
+        bool,
+        typer.Option(
+            "--redact", help="Replace account and resource identifiers with stable pseudonyms."
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="With --redact, write the redacted JSON export too.")
+    ] = False,
     out: Annotated[
         Path | None,
         typer.Option("--out", "-o", help="Directory to write files into. Default: here."),
@@ -1415,14 +1424,24 @@ def report(
     Reads the JSON export the scan wrote. No AWS calls, no credentials, and
     the report is the one the scan made, as of the day it ran. Name an
     export, or name none and it opens the newest in this directory.
+
+    --redact makes a copy to share, with the account taken out of it. The
+    export it was made from is left as it is.
     """
     from preflight.core import paper
+    from preflight.core import report as report_file
     from preflight.core.compare import CompareError, latest
     from preflight.core.export import ExportError, load
 
     ui.print_banner()
     if as_pdf and terminal:
         _fail("--pdf and --terminal ask for different things.", code=2)
+    if as_json and not redact:
+        _fail(
+            "The export you're opening is the JSON already.",
+            "Add --redact to write a copy with the account taken out of it.",
+            code=2,
+        )
     if export is not None:
         for flag, given in (("--in", directory is not None), ("--account", account is not None)):
             if given:
@@ -1439,18 +1458,27 @@ def report(
 
     when = result.finished_at.strftime("%Y-%m-%d %H:%M UTC")
     ui.print_hint(f"Opening {_short(path)}, scanned {when}.")
+    if redact:
+        if result.redacted:
+            # Again would renumber the pseudonyms, and lose what they stood for.
+            ui.print_hint("It was redacted when it was made, so it's left as it is.")
+            as_json = False
+        else:
+            result = result.redact()
 
-    if as_pdf:
-        try:
-            written = paper.write(result, out or Path.cwd())
-        except OSError as exc:
-            _fail(f"Couldn't write the PDF ({exc.strerror or exc}).")
+    target = out or Path.cwd()
+    try:
+        json_path = _short(report_file.write(result, target)) if as_json else None
+        written = paper.write(result, target) if as_pdf else None
+    except OSError as exc:
+        _fail(f"Couldn't write into {target} ({exc.strerror or exc}).")
+    if written:
         ui.print_delivered(
-            result, pdf_path=_short(written.path), json_path=None, pages=written.pages
+            result, pdf_path=_short(written.path), json_path=json_path, pages=written.pages
         )
     else:
-        ui.show_report(result)
-    ui.print_reopened_footer(_short(path))
+        ui.show_report(result, json_path=json_path)
+    ui.print_reopened_footer(None if result.redacted else _short(path))
 
 
 def _latest_findings(
