@@ -301,6 +301,23 @@ class DemoClient:
             snapshots.append(snapshot)
         return {"DBSnapshots": snapshots}
 
+    # --- ACM ---------------------------------------------------------------
+
+    def _list_certificates(self, **_: Any) -> dict[str, Any]:
+        summaries = []
+        for spec in _CERTIFICATES.get(self.region, []):
+            left = spec["days_left"]
+            summary = {key: value for key, value in spec.items() if key[0].isupper()}
+            summary["CertificateArn"] = self._certificate_arn(spec)
+            summary["NotAfter"] = self._days_ago(-left)
+            summary["NotBefore"] = self._days_ago(spec["lifetime_days"] - left)
+            summary["Status"] = "ISSUED"
+            summaries.append(summary)
+        return {"CertificateSummaryList": summaries}
+
+    def _certificate_arn(self, spec: dict[str, Any]) -> str:
+        return f"arn:aws:acm:{self.region}:{ACCOUNT_ID}:certificate/{spec['id']}"
+
     # --- ECS ---------------------------------------------------------------
 
     def _list_clusters(self, **_: Any) -> dict[str, Any]:
@@ -1221,6 +1238,32 @@ _DB_SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "eu-west-1": [],
+}
+
+#: The shop's certificate was bought from a registrar two owners ago and
+#: imported by hand. The rest are ACM's own.
+_CERTIFICATES: dict[str, list[dict[str, Any]]] = {
+    "us-east-1": [
+        {
+            "id": "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a01",
+            "DomainName": "shop.example.com",
+            "Type": "IMPORTED",
+            "RenewalEligibility": "INELIGIBLE",
+            "InUse": True,
+            "days_left": 11.5,
+            "lifetime_days": 365,
+        },
+        # Expires sooner, but nothing serves it any more.
+        {
+            "id": "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a02",
+            "DomainName": "old-shop.example.com",
+            "Type": "IMPORTED",
+            "RenewalEligibility": "INELIGIBLE",
+            "InUse": False,
+            "days_left": 4.5,
+            "lifetime_days": 365,
+        },
+    ],
 }
 
 _TAGGED: dict[str, list[dict[str, Any]]] = {

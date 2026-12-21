@@ -30,6 +30,7 @@
         "autoscaling:DescribeAutoScalingGroups",
         "rds:DescribeDBInstances",
         "rds:DescribeDBSnapshots",
+        "acm:ListCertificates",
         "s3:ListAllMyBuckets",
         "s3:GetBucketLocation",
         "s3:GetBucketPolicyStatus",

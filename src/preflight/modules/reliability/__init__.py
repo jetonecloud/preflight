@@ -1,10 +1,11 @@
 """Reliability: what one failure would take down.
 
-Five checks, none priced: a database with no standby costs nothing a month
+Six checks, none priced: a database with no standby costs nothing a month
 until the hour it costs everything. `database` reads RDS - is there a
 standby, and is there anything to restore from. `scaling` reads Auto
 Scaling groups, `balancing` reads what's actually behind each load
-balancer, and `containers` reads ECS services.
+balancer, `containers` reads ECS services, and `certificates` reads what
+ACM knows about the certificates in front of them.
 
 All of them believe an environment tag when there is one: anything tagged
 dev, test or staging is allowed to fall over, and anything tagged production
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 from preflight.modules.base import Module, ModuleStatus
 from preflight.modules.reliability.balancing import FRAGILE_LOAD_BALANCED_SERVICES
+from preflight.modules.reliability.certificates import EXPIRING_CERTIFICATES
 from preflight.modules.reliability.containers import ECS_SERVICES_AT_RISK
 from preflight.modules.reliability.database import (
     DATABASES_WITHOUT_BACKUPS,
@@ -33,6 +35,7 @@ CHECKS = (
     FRAGILE_LOAD_BALANCED_SERVICES,
     ECS_SERVICES_AT_RISK,
     AUTOSCALING_GROUPS_THAT_CANT_HEAL,
+    EXPIRING_CERTIFICATES,
 )
 
 #: Reads that belong to the scan rather than to a single check.
@@ -49,7 +52,8 @@ RELIABILITY = Module(
     key="reliability",
     name="Reliability",
     summary="Databases with no standby or backups, load balancers one target from "
-    "down, ECS services of one, Auto Scaling groups that can't heal.",
+    "down, ECS services of one, Auto Scaling groups that can't heal, certificates "
+    "about to expire.",
     status=ModuleStatus.AVAILABLE,
     checks=CHECKS,
     support_actions=SUPPORT_ACTIONS,
@@ -69,6 +73,8 @@ RELIABILITY = Module(
         "ecs:ListClusters",
         "ecs:ListServices",
         "ecs:DescribeServices",
+        # Certificates, and when they run out.
+        "acm:ListCertificates",
         # Who owns it, and whether they've asked us to look away.
         "tag:GetResources",
     ),

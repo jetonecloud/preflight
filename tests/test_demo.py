@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 29
+    assert len(result.outcomes) == 30
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -163,6 +163,7 @@ def test_the_sample_can_break_as_well():
     assert "main/checkout-worker" in ids, "one task, one subnet"
     assert "api-asg" in ids, "deaf to its load balancer's health checks"
     assert "batch-workers" in ids, "healing suspended to debug an AMI, last spring"
+    assert "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a01" in ids, "the shop's, imported by hand"
 
 
 def test_the_reliability_guards_hold_on_the_sample_account():
@@ -173,6 +174,7 @@ def test_the_reliability_guards_hold_on_the_sample_account():
     assert "nightly-etl" not in reliable, "one zone, but parked at zero"
     assert "main/web" not in reliable, "three tasks in two subnets"
     assert "main/preview" not in reliable, "a preview environment"
+    assert "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a02" not in reliable, "nothing serves it"
     assert "main/report-builder" not in reliable, "two days old"
 
 
