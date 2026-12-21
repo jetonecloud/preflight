@@ -50,7 +50,15 @@ preflight scan --accounts accounts.toml
 ## Reports
 
 The report shows in the terminal by default. Add `--pdf` for a PDF. A JSON
-export is written alongside. After fixing things, scan again and compare:
+export is written alongside, and a report can be made from it again later,
+without another scan. See [`docs/reopening.md`](docs/reopening.md).
+
+```sh
+preflight report --pdf             # the last scan, as a PDF
+preflight report --pdf --redact    # ... with account and resource IDs hidden
+```
+
+After fixing things, scan again and compare:
 
 ```sh
 preflight diff                  # the last two scans

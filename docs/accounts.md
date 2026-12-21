@@ -127,6 +127,9 @@ the overview, the reports and the file names. Why an account couldn't be
 read is left out altogether. What's printed while the scan runs still uses
 the real names.
 
+To redact one account's scan afterwards, use
+[`preflight report --redact`](reopening.md).
+
 ## The overview's JSON
 
 Written as `preflight-accounts-<timestamp>.json`, next to the accounts' own

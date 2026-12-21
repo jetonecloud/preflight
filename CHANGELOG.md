@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **Opening a scan again.** `preflight report` makes the report from a scan's JSON export, so a PDF, or a copy to share, no longer has to be decided on before the scan. No AWS calls, no credentials. See [`docs/reopening.md`](docs/reopening.md).
+  - Opens the newest export in the directory, or in `--in`, or of `--account`, or the one you name. `--pdf` writes the PDF the scan itself would have written.
+  - `--redact` takes the account out of a scan already made, on screen or in the PDF; `--json` writes a redacted copy of the export too. The original isn't touched.
+  - Exports from earlier versions open. A scan's terminal report now ends with the command for its PDF.
 - **Scanning several accounts.** `preflight scan --accounts accounts.toml` reads every account listed in a file, writes a report for each, and prints one overview: the total, the accounts in the order to open them, the first three things to fix anywhere, and the checks that found something in more than one account. See [`docs/accounts.md`](docs/accounts.md).
   - Each entry names a role to assume or a profile, and optionally its regions, external ID and accept file. Reading is strict, and there's nowhere to put an access key.
   - It signs in to every account before reading any. One that can't be read doesn't stop the others: the overview names it and why, and the command exits 1.
@@ -58,6 +62,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 - `--redact` only knew the names it had come across so far, so a finding could mention a database or a bucket by name when that resource's own finding came later. Every name is now learnt first, and pseudonyms are numbered in the order the report lists them.
+- `--redact` left the name of the accept file in a report of one account. Unless it's `preflight.toml`, it's usually named after the account.
 - `--redact` replaced names inside other words, so a user called `sam` turned "same" into "iam-user-1e", and treated words AWS chose as names: "One user can administer the account-changes-1". The account, the root user, regions and `AdministratorAccess` are now left as they are.
 - `--redact` left the profile's name in the command a report was made with. Profiles tend to be named after the account.
 - `--redact` left email addresses in place - Identity Center usernames, and the value of many Owner tags - so a report shared to be anonymous could still say who held the keys. They now get a stable pseudonym (`person-1`) like any other identifier.

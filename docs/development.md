@@ -72,6 +72,16 @@ uv run preflight accept                                      # what's accepted
 uv run preflight accept --remove legacy-site-elb
 ```
 
+## Open a scan again
+
+`report` works from the export alone, so a demo run is enough:
+
+```sh
+uv run preflight demo --terminal --out ./samples
+uv run preflight report --in ./samples
+uv run preflight report --in ./samples --redact --json --pdf --out ./samples/share
+```
+
 ## Generate the read-only role
 
 Runs entirely offline — no credentials, no AWS calls. It writes a
@@ -170,7 +180,8 @@ CI runs the same lint and tests, plus a check that
 | [`src/preflight/core/scan.py`](../src/preflight/core/scan.py) | The runner, and the guard that refuses any call a check didn't declare |
 | [`src/preflight/core/findings.py`](../src/preflight/core/findings.py) | `Finding`, `Severity`, `Confidence`, `Estimate` |
 | [`src/preflight/core/report.py`](../src/preflight/core/report.py) | `ScanResult` and the JSON schema |
-| [`src/preflight/core/compare.py`](../src/preflight/core/compare.py) | Reading exports back, and matching two scans for `preflight diff` |
+| [`src/preflight/core/export.py`](../src/preflight/core/export.py) | Reading an export back into a `ScanResult`, for `preflight report`. A field added to the JSON has to be read here too |
+| [`src/preflight/core/compare.py`](../src/preflight/core/compare.py) | Finding exports in a directory, and matching two scans for `preflight diff` |
 | [`src/preflight/core/accounts.py`](../src/preflight/core/accounts.py) | Reading the accounts file for `--accounts` |
 | [`src/preflight/core/overview.py`](../src/preflight/core/overview.py) | Several accounts' scans added up, and the overview's JSON |
 | [`src/preflight/core/accept.py`](../src/preflight/core/accept.py) | The accept file: reading it, applying it to a scan's outcomes, and editing it as text |
@@ -189,5 +200,6 @@ CI runs the same lint and tests, plus a check that
 | [`docs/reliability.md`](reliability.md) | The same for the Reliability Check |
 | [`docs/delivery.md`](delivery.md) | The same for the Delivery Check |
 | [`docs/bus-factor.md`](bus-factor.md) | The same for the Bus Factor Check |
+| [`docs/reopening.md`](reopening.md) | Making a report again from a saved scan |
 | [`docs/accounts.md`](accounts.md) | Scanning several accounts in one run |
 | [`docs/release.md`](release.md) | How a tag becomes binaries, a wheel, an image and a formula |
