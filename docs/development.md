@@ -170,7 +170,7 @@ CI runs the same lint and tests, plus a check that
 |---|---|
 | [`src/preflight/modules/cost/`](../src/preflight/modules/cost/) | The nine cost checks, grouped by what they read: `storage`, `network`, `compute`, `database` |
 | [`src/preflight/modules/observability/`](../src/preflight/modules/observability/) | The three observability checks: `alarms` and `logs` |
-| [`src/preflight/modules/security/`](../src/preflight/modules/security/) | The six security checks: `identity` (root, users, keys), `network`, `storage` and `trail` |
+| [`src/preflight/modules/security/`](../src/preflight/modules/security/) | The nine security checks: `identity` (root, users, keys), `network`, `databases`, `storage`, `shared` (public snapshots) and `trail` |
 | [`src/preflight/modules/reliability/`](../src/preflight/modules/reliability/) | The six reliability checks: `database`, `balancing`, `containers`, `scaling` and `certificates`, plus `common` for deciding what's production |
 | [`src/preflight/modules/delivery/`](../src/preflight/modules/delivery/) | The three delivery checks: `stacks`, `images` and `amis` |
 | [`src/preflight/modules/bus_factor/`](../src/preflight/modules/bus_factor/) | The three bus-factor checks: `changes`, `admins` and `owners` |

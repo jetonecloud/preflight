@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **Data anyone can take.** Three security checks for what a public bucket check misses. See [`docs/security.md`](docs/security.md#public-snapshots-and-images).
+  - `public-snapshots`: EBS snapshots and AMIs shared with every AWS account.
+  - `public-database-snapshots`: RDS and Aurora snapshots every AWS account can restore. Sharing with named accounts isn't reported.
+  - `public-databases`: databases with public access on. High severity when a security group lets the internet reach the database's port, low when none does.
+  - The role gains `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshots` and `rds:DescribeDBClusterSnapshotAttributes`. A role deployed earlier needs updating for `public-database-snapshots`, which is reported as skipped until then. The other two work with the role as it was.
+  - `preflight demo` shows each of them.
 - **Certificates about to expire.** A sixth reliability check, `expiring-certificates`, about ACM certificates in use: ones that have expired or soon will with nothing to renew them, and ones ACM is failing to renew. See [`docs/reliability.md`](docs/reliability.md#certificates-about-to-expire).
   - Imported certificates are reported with 30 days left, or a quarter of their lifetime if that's sooner, so 90-day certificates a tool replaces aren't reported every time.
   - A renewal that failed, or has waited days for a DNS record or an email, is reported with what to put right. One ACM has in hand isn't.

@@ -1,6 +1,6 @@
 # The Security Check
 
-Six checks about who can get into the account and what's left open. This
+Nine checks about who can get into the account and what's left open. This
 page is the full reference: what each one looks at, what makes it stay
 quiet, and how severity is set when there's no money to set it by.
 
@@ -24,6 +24,9 @@ preflight scan --modules security --list-checks
 |---|---|---|
 | `root-user-unguarded` | A root user with no MFA device, or with access keys of its own | Root has MFA and no keys |
 | `public-buckets` | Buckets S3 reports as public by policy; buckets with no Block Public Access at all | The bucket has no policy, or a private one, and Block Public Access is configured; the bucket is in a region the scan didn't cover |
+| `public-snapshots` | EBS snapshots and AMIs of yours that are shared with every AWS account | It's private, or shared with named accounts |
+| `public-database-snapshots` | Manual RDS and Aurora snapshots shared with every AWS account | It's encrypted, so can't be public; it's shared with named accounts |
+| `public-databases` | RDS instances with public access on, and whether a security group lets anyone reach their port | Public access is off; the security groups keep the internet out and it's tagged as not production; one of its groups belongs to another account and can't be read |
 | `open-security-groups` | Security groups that admit `0.0.0.0/0` or `::/0` to admin or database ports, to every port, or to a range of 1,000 ports or more | The open ports are web ports (80, 443 and so on); the source is narrower than the whole internet; no network interface uses the group |
 | `console-users-without-mfa` | IAM users with a console password and no MFA device | The user has MFA, or has no console password; the user is less than 7 days old and hasn't signed in yet |
 | `stale-access-keys` | Active access keys unused for 90 days or more, never used after 30 days, or in use but over a year old | The key is inactive; it was created this month and hasn't been used yet; it's in use and under a year old |
@@ -54,6 +57,47 @@ and reads Block Public Access next to it:
 
 Bucket ACLs aren't read. Each bucket is reported in its own region, and only
 when that region was part of the scan.
+
+### Public snapshots and images
+
+A snapshot shared with every AWS account can be turned into a volume by
+anyone with an account, and read from end to end. The same goes for a public
+AMI. Both are high severity and high confidence: AWS says who they're shared
+with, and the check only repeats it.
+
+EC2 is asked for the snapshots everybody can restore, so this is one extra
+call per region however many snapshots there are. Only your own snapshots and
+images are read.
+
+Making one private stops new copies and does nothing about old ones, so
+change any password or key that was on the disk. EC2's *block public access
+for EBS snapshots* setting stops the next one, per region. If you publish an
+image for others to launch, tag it `preflight:ignore`.
+
+### Public database snapshots
+
+The same for RDS, for instances and for Aurora clusters. Only manual
+snapshots can be shared, and only unencrypted ones can be public, so those
+are the only ones asked about: one call each.
+
+Sharing a snapshot with an account by its number isn't reported. That's the
+way to hand one over.
+
+### Databases reachable from the internet
+
+A database with public access on has a public address, and its security
+groups decide who can use it. The check reads both, for the port the database
+listens on:
+
+- **A group lets anyone in.** High severity, whatever the environment tag
+  says, because staging is where copies of production end up. The group is
+  usually reported by `open-security-groups` as well; closing it settles both.
+- **No group does.** Low severity: one rule added in a hurry would open it.
+  Left out for databases tagged as not production.
+
+It doesn't look at route tables. A database with public access in subnets
+with no route to the internet can't be reached from outside, and the finding
+says that wasn't checked.
 
 ### Security groups open to the internet
 
@@ -104,9 +148,10 @@ medium severity: a region nobody uses is where an attacker would.
 
 ## Silencing a finding
 
-Tag the bucket, security group, trail or IAM user `preflight:ignore`. A
-user's tag covers all of their access keys. Security groups return their own
-tags, IAM users are read with `iam:ListUserTags`, and buckets and trails are
+Tag the bucket, snapshot, image, database, security group, trail or IAM user
+`preflight:ignore`. A
+user's tag covers all of their access keys. Snapshots, images, databases and
+security groups return their own tags, IAM users are read with `iam:ListUserTags`, and buckets and trails are
 looked up through `tag:GetResources`. The root user can't be tagged, so its
 finding can't be silenced — fix it instead.
 
@@ -118,6 +163,8 @@ None of these findings has a dollar figure, so each check sets its own:
 |---|---|
 | Root user without MFA, or with access keys | High |
 | A bucket with a public policy | High |
+| A snapshot, image or database snapshot shared with everyone | High |
+| A database with public access that anyone can reach | High |
 | A security group open on a database or admin port, every port, or a wide range | High |
 | A console user without MFA who signed in within 90 days | High |
 | An access key unused for a year | High |
@@ -127,6 +174,7 @@ None of these findings has a dollar figure, so each check sets its own:
 | An access key unused for 90 days, or never used | Medium |
 | A region no trail covers | Medium |
 | A bucket with no Block Public Access | Low |
+| A database with public access, behind a closed group | Low |
 | An access key in use but over a year old | Low |
 
 ## What the scan reads
@@ -141,6 +189,10 @@ None of these findings has a dollar figure, so each check sets its own:
 | `iam:ListMFADevices` | Whether a user has MFA |
 | `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed` | Each key's age and when it was last used |
 | `iam:ListUserTags` | `preflight:ignore` and owner names for users |
+| `ec2:DescribeSnapshots`, `ec2:DescribeImages` | Your snapshots and images, and which are public |
+| `rds:DescribeDBSnapshots`, `rds:DescribeDBClusterSnapshots` | Manual database snapshots, and whether they're encrypted |
+| `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshotAttributes` | Who can restore each unencrypted one |
+| `rds:DescribeDBInstances` | Which databases have public access, their port and their groups |
 | `ec2:DescribeSecurityGroups` | The rules |
 | `ec2:DescribeNetworkInterfaces` | Whether anything uses a group |
 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation` | The buckets, and which region each is in |
@@ -157,5 +209,9 @@ never the password.
 Shipping this module added `iam:GetLoginProfile`, `iam:ListUserTags` and
 `ec2:DescribeNetworkInterfaces` to [`iam/policy.json`](../iam/policy.json),
 and removed `iam:GetAccountPasswordPolicy` and `s3:GetEncryptionConfiguration`,
-which nothing calls. A role generated for Security alone gets only the
+which nothing calls. The public database snapshot check added
+`rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshots` and
+`rds:DescribeDBClusterSnapshotAttributes`. A role deployed before then needs
+updating; until it is, that check is reported as skipped and the rest run.
+A role generated for Security alone gets only the
 actions above.
