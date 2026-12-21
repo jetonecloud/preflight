@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **Certificates about to expire.** A sixth reliability check, `expiring-certificates`, about ACM certificates in use: ones that have expired or soon will with nothing to renew them, and ones ACM is failing to renew. See [`docs/reliability.md`](docs/reliability.md#certificates-about-to-expire).
+  - Imported certificates are reported with 30 days left, or a quarter of their lifetime if that's sooner, so 90-day certificates a tool replaces aren't reported every time.
+  - A renewal that failed, or has waited days for a DNS record or an email, is reported with what to put right. One ACM has in hand isn't.
+  - Unused certificates and ones tagged as not production are left alone. Hostnames only appear as the finding's name, so `--redact` hides them.
+  - The role gains `acm:ListCertificates` and `acm:DescribeCertificate`. A role deployed earlier needs updating; until then the check is reported as skipped.
+  - `preflight demo` shows both: the shop's imported certificate with 11 days left, and the API's, whose validation record someone deleted.
 - **Opening a scan again.** `preflight report` makes the report from a scan's JSON export, so a PDF, or a copy to share, no longer has to be decided on before the scan. No AWS calls, no credentials. See [`docs/reopening.md`](docs/reopening.md).
   - Opens the newest export in the directory, or in `--in`, or of `--account`, or the one you name. `--pdf` writes the PDF the scan itself would have written.
   - `--redact` takes the account out of a scan already made, on screen or in the PDF; `--json` writes a redacted copy of the export too. The original isn't touched.

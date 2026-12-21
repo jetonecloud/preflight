@@ -1,7 +1,7 @@
 # The Reliability Check
 
-Five checks about what one failure would take down: a host, a zone, a bad
-migration, a task that won't start. This page is the full reference: what
+Six checks about what one failure would take down: a host, a zone, a bad
+migration, a task that won't start, a certificate nobody renewed. This page is the full reference: what
 each one looks at, what makes it stay quiet, and how severity is set when
 there's no money to set it by.
 
@@ -28,9 +28,10 @@ preflight scan --modules reliability --list-checks
 | `fragile-load-balanced-services` | Target groups behind an active ALB or NLB with every target unhealthy, a single target, or all their targets in one zone | Nothing is registered (that's the Cost Check's); a target is still starting up; an Auto Scaling group manages the target group (one target or one zone only); a target's zone can't be found |
 | `ecs-services-at-risk` | ECS services with no tasks running, one task, or one subnet to place tasks in | The service is scaled to zero, is a daemon service, or is mid-deployment |
 | `autoscaling-groups-that-cant-heal` | Auto Scaling groups with Launch, Terminate, HealthCheck or ReplaceUnhealthy suspended; EC2-only health checks behind a load balancer; one Availability Zone | The group is parked at zero; only scaling processes are suspended; it has no load balancer (for the health check type) |
+| `expiring-certificates` | ACM certificates in use that have expired, expire within 30 days with nothing to renew them, or that ACM is failing to renew | Nothing uses it; ACM has the renewal in hand; a short-lived certificate has more than a quarter of its life left |
 
-All five also stay quiet about anything created in the last 7 days, and
-anything tagged as not production (see below). Every threshold above is a
+All six stay quiet about anything tagged as not production (see below), and
+all but the certificate check about anything created in the last 7 days. Every threshold above is a
 constant at the top of the file that implements the check, under
 [`src/preflight/modules/reliability/`](../src/preflight/modules/reliability/).
 
@@ -123,6 +124,38 @@ outlives the debugging. EC2 health checks replace instances that crash but
 not ones that stop answering: the load balancer stops sending them traffic,
 and nothing replaces them.
 
+### Certificates about to expire
+
+Only certificates something uses are judged: when an unused one expires,
+nothing breaks.
+
+**Ones ACM won't renew**, which means imported ones and any ACM marks as
+ineligible, are reported with 30 days left, or a quarter of their lifetime if
+that's sooner. The second rule is for 90-day certificates imported by a tool,
+which are normally replaced with a month to go.
+
+**Ones ACM renews** are left to it until it's in trouble. ACM can only renew
+a certificate while it can still validate the domain, so deleting its CNAME
+record stops the renewal without breaking anything that day. Within 60 days
+of expiry the check asks ACM how the renewal is going:
+
+| Renewal | Reported |
+|---|---|
+| Failed | Always, with ACM's reason when it's one that says what to do |
+| Waiting for validation | After 3 days of waiting, or with 30 days or less left |
+| Scheduled, or done | Never |
+
+Severity is high in the second half of the window (15 days for most
+certificates) and once it has expired, medium before that.
+
+The finding is filed under the certificate's ID, with the domain as its name.
+Its evidence counts what uses the certificate and how many names didn't
+validate but doesn't spell out hostnames, so `--redact` hides them all.
+
+What it can't see: certificates that aren't in ACM, such as ones on the
+instances themselves or uploaded to IAM. CloudFront's certificates are always
+in `us-east-1`, so include that region if you use `--region`.
+
 ## One finding per resource
 
 A resource with several problems gets one finding, titled by the worst, with
@@ -132,10 +165,10 @@ not two lines in the report.
 
 ## Silencing a finding
 
-Tag the database, load balancer, target group, ECS service or Auto Scaling
-group `preflight:ignore`, or with an environment that isn't production. RDS
+Tag the database, load balancer, target group, ECS service, Auto Scaling
+group or certificate `preflight:ignore`, or with an environment that isn't production. RDS
 instances, ECS services and Auto Scaling groups return their own tags. Load
-balancers and target groups are looked up through `tag:GetResources`.
+balancers, target groups and certificates are looked up through `tag:GetResources`.
 
 ## What the scan reads
 
@@ -151,12 +184,15 @@ balancers and target groups are looked up through `tag:GetResources`.
 | `ec2:DescribeInstances` | Which zone an instance target is in |
 | `autoscaling:DescribeAutoScalingGroups` | The scaling check, and which target groups a group manages |
 | `ecs:ListClusters`, `ecs:ListServices`, `ecs:DescribeServices` | The services, their task counts, subnets and tags |
-| `tag:GetResources` | `preflight:ignore`, environment and owner names for load balancers and target groups |
+| `acm:ListCertificates` | The certificates, whether they're in use, and when they expire |
+| `acm:DescribeCertificate` | How a renewal is going and what uses the certificate, for ones close to expiring |
+| `tag:GetResources` | `preflight:ignore`, environment and owner names for load balancers, target groups and certificates |
 
-None of them reads data from a database, a container's environment or a task
-definition: the check sees names, settings, counts and health states.
+None of them reads data from a database, a container's environment, a task
+definition or a private key: the check sees names, settings, counts and health states.
 
 Shipping this module removed `ecs:DescribeClusters` from
-[`iam/policy.json`](../iam/policy.json), since nothing calls it. Every action
-above was already in the policy. A role generated for Reliability alone gets
+[`iam/policy.json`](../iam/policy.json), since nothing calls it. The certificate
+check added the two `acm` actions, so a role deployed before it needs
+updating; until then that check is reported as skipped. A role generated for Reliability alone gets
 only the actions above.

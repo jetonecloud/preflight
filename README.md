@@ -88,7 +88,7 @@ preflight scan --role-arn <arn> --redact        # hide account and resource IDs
 | Cost | Unused volumes, IPs, NAT gateways, load balancers, snapshots, oversized instances | [`docs/cost-check.md`](docs/cost-check.md) |
 | Observability | Alarms that notify nobody, unwatched databases, logs kept forever | [`docs/observability.md`](docs/observability.md) |
 | Security | Root without MFA, public buckets, open security groups, stale keys, CloudTrail gaps | [`docs/security.md`](docs/security.md) |
-| Reliability | Databases with no backup or standby, services one failure from down | [`docs/reliability.md`](docs/reliability.md) |
+| Reliability | Databases with no backup or standby, services one failure from down, certificates about to expire | [`docs/reliability.md`](docs/reliability.md) |
 | Delivery | Stuck or drifted stacks, `:latest` image tags, instances you couldn't relaunch | [`docs/delivery.md`](docs/delivery.md) |
 | Bus factor | Changes from one or two people, a single admin, resources with no owner | [`docs/bus-factor.md`](docs/bus-factor.md) |
 
