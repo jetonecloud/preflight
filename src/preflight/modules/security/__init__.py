@@ -1,6 +1,6 @@
 """Security & IAM: the doors that are open, and who has keys to them.
 
-Seven checks, none priced: what a public bucket or a root user without MFA
+Eight checks, none priced: what a public bucket or a root user without MFA
 costs is measured in incidents, not dollars a month. `identity` reads IAM -
 the root user, console users, access keys - once, from the home region,
 since IAM is global. `network` reads security groups and what's using them,
@@ -21,7 +21,7 @@ from preflight.modules.security.identity import (
     STALE_ACCESS_KEYS,
 )
 from preflight.modules.security.network import OPEN_SECURITY_GROUPS
-from preflight.modules.security.shared import PUBLIC_SNAPSHOTS
+from preflight.modules.security.shared import PUBLIC_DATABASE_SNAPSHOTS, PUBLIC_SNAPSHOTS
 from preflight.modules.security.storage import PUBLIC_BUCKETS
 from preflight.modules.security.trail import TRAIL_COVERAGE
 
@@ -30,6 +30,7 @@ CHECKS = (
     ROOT_USER_UNGUARDED,
     PUBLIC_BUCKETS,
     PUBLIC_SNAPSHOTS,
+    PUBLIC_DATABASE_SNAPSHOTS,
     OPEN_SECURITY_GROUPS,
     CONSOLE_USERS_WITHOUT_MFA,
     STALE_ACCESS_KEYS,
@@ -70,9 +71,13 @@ SECURITY = Module(
         "s3:GetBucketLocation",
         "s3:GetBucketPolicyStatus",
         "s3:GetBucketPublicAccessBlock",
-        # Which disks anyone can copy.
+        # Which disks and databases anyone can copy.
         "ec2:DescribeSnapshots",
         "ec2:DescribeImages",
+        "rds:DescribeDBSnapshots",
+        "rds:DescribeDBSnapshotAttributes",
+        "rds:DescribeDBClusterSnapshots",
+        "rds:DescribeDBClusterSnapshotAttributes",
         # Whether anything is writing it all down.
         "cloudtrail:DescribeTrails",
         "cloudtrail:GetTrailStatus",

@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 31
+    assert len(result.outcomes) == 32
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -65,7 +65,7 @@ def test_the_guards_hold_on_the_sample_account():
     assert "snap-0123456789abcdef1" not in ids, "an AMI depends on it"
     assert "snap-0123456789abcdef2" not in ids, "three weeks old"
     assert "app-prod" not in ids, "a running database"
-    assert "app-prod-recent" not in ids, "a recent manual snapshot"
+    assert "app-prod-recent" not in ids, "a recent manual snapshot, shared with one account"
 
 
 def test_the_findings_that_should_be_there_are():
@@ -131,6 +131,7 @@ def test_the_sample_is_secured_as_well():
     assert "sg-0db0deb000000db01" in ids, "Postgres open to the world"
     assert "sg-0b0057000000b0571" in ids, "SSH open to the world"
     assert "app-exports" in ids, "made public for a demo"
+    assert "app-prod-for-audit" in ids, "a database anyone can restore"
     assert "snap-0123456789abcdef3" in ids, "made public to send to a contractor"
     assert "reports-eu-archive" in ids, "nothing stops it going public"
     assert "eu-west-1" in ids, "the only trail is in us-east-1"

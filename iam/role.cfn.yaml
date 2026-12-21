@@ -60,6 +60,9 @@ Resources:
               - autoscaling:DescribeAutoScalingGroups
               - rds:DescribeDBInstances
               - rds:DescribeDBSnapshots
+              - rds:DescribeDBSnapshotAttributes
+              - rds:DescribeDBClusterSnapshots
+              - rds:DescribeDBClusterSnapshotAttributes
               - acm:ListCertificates
               - acm:DescribeCertificate
               - s3:ListAllMyBuckets

@@ -301,8 +301,20 @@ class DemoClient:
                 continue
             if database and snapshot.get("DBInstanceIdentifier") != database:
                 continue
+            del snapshot["restorable_by"]
             snapshots.append(snapshot)
         return {"DBSnapshots": snapshots}
+
+    def _describe_db_snapshot_attributes(self, **params: Any) -> dict[str, Any]:
+        wanted = params.get("DBSnapshotIdentifier")
+        for spec in _DB_SNAPSHOTS.get(self.region, []):
+            if spec["DBSnapshotIdentifier"] == wanted:
+                restore = {
+                    "AttributeName": "restore",
+                    "AttributeValues": list(spec["restorable_by"]),
+                }
+                return {"DBSnapshotAttributesResult": {"DBSnapshotAttributes": [restore]}}
+        raise _no_such("DBSnapshotNotFound", "DescribeDBSnapshotAttributes")
 
     # --- ACM ---------------------------------------------------------------
 
@@ -1257,6 +1269,7 @@ _DB_SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
             "Engine": "postgres",
             "AllocatedStorage": 500,
             "age_days": 410,
+            "restorable_by": [],
             "TagList": [],
         },
         {
@@ -1268,6 +1281,21 @@ _DB_SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
             "Engine": "postgres",
             "AllocatedStorage": 500,
             "age_days": 30,
+            # Shared with one account by number, which is how to do it.
+            "restorable_by": ["210987654321"],
+            "TagList": [],
+        },
+        {
+            # Shared with "all", because the auditor's account number was late.
+            "DBSnapshotIdentifier": "app-prod-for-audit",
+            "DBSnapshotArn": "arn:aws:rds:us-east-1:123456789012:snapshot:app-prod-for-audit",
+            "DBInstanceIdentifier": "app-prod",
+            "SnapshotType": "manual",
+            "Status": "available",
+            "Engine": "postgres",
+            "AllocatedStorage": 500,
+            "age_days": 52,
+            "restorable_by": ["all"],
             "TagList": [],
         },
     ],
@@ -1520,7 +1548,8 @@ _LOG_GROUPS: dict[str, list[dict[str, Any]]] = {
 # contractor still has a console password; CI moved to OIDC and left its old
 # key behind; somebody opened Postgres to the world to debug a migration;
 # and the exports bucket was made public "just for the demo". A disk snapshot
-# went public to reach a contractor's account, and stayed public. The one trail
+# went public to reach a contractor's account, a database one to reach an
+# auditor's, and both stayed public. The one trail
 # was created in us-east-1 only, so Ireland goes unrecorded.
 
 _ACCOUNT_SUMMARY: dict[str, int] = {

@@ -13,6 +13,7 @@ readable by whoever takes it.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from preflight.core.findings import Confidence, Finding, Resource, Severity
 from preflight.core.scan import ScanContext, ignored, name_of, tags_to_dict
@@ -129,10 +130,138 @@ def _public_images(ctx: ScanContext, region: str) -> Iterator[Finding]:
         )
 
 
+# --- databases ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Kind:
+    """How RDS spells one kind of snapshot. Aurora has its own set of calls."""
+
+    list_action: str
+    list_key: str
+    id_key: str
+    arn_key: str
+    encrypted_key: str
+    attributes_action: str
+    result_key: str
+    attributes_key: str
+    resource: str
+
+
+INSTANCE_SNAPSHOTS = _Kind(
+    list_action="rds:DescribeDBSnapshots",
+    list_key="DBSnapshots",
+    id_key="DBSnapshotIdentifier",
+    arn_key="DBSnapshotArn",
+    encrypted_key="Encrypted",
+    attributes_action="rds:DescribeDBSnapshotAttributes",
+    result_key="DBSnapshotAttributesResult",
+    attributes_key="DBSnapshotAttributes",
+    resource="rds:snapshot",
+)
+
+CLUSTER_SNAPSHOTS = _Kind(
+    list_action="rds:DescribeDBClusterSnapshots",
+    list_key="DBClusterSnapshots",
+    id_key="DBClusterSnapshotIdentifier",
+    arn_key="DBClusterSnapshotArn",
+    encrypted_key="StorageEncrypted",
+    attributes_action="rds:DescribeDBClusterSnapshotAttributes",
+    result_key="DBClusterSnapshotAttributesResult",
+    attributes_key="DBClusterSnapshotAttributes",
+    resource="rds:cluster-snapshot",
+)
+
+
+def public_database_snapshots(ctx: ScanContext) -> Iterator[Finding]:
+    """Manual RDS and Aurora snapshots every AWS account can restore."""
+    for region in ctx.regions:
+        for kind in (INSTANCE_SNAPSHOTS, CLUSTER_SNAPSHOTS):
+            yield from _public_databases(ctx, region, kind)
+
+
+def _public_databases(ctx: ScanContext, region: str, kind: _Kind) -> Iterator[Finding]:
+    # Only manual snapshots can be shared; the automated ones never are.
+    for snapshot in ctx.collect(
+        kind.list_action, kind.list_key, region=region, SnapshotType="manual"
+    ):
+        ctx.looked_at()
+        # Nor can encrypted ones be public, which on most accounts saves
+        # asking about nearly all of them.
+        if snapshot.get(kind.encrypted_key) or snapshot.get("Status") != "available":
+            continue
+        tags = tags_to_dict(snapshot.get("TagList"))
+        if ignored(tags):
+            continue
+        identifier = str(snapshot.get(kind.id_key))
+        if not _restorable_by_all(ctx, region, kind, identifier):
+            continue
+
+        engine = str(snapshot.get("Engine") or "database")
+        age = ctx.days_since(snapshot.get("SnapshotCreateTime"))
+        evidence = [
+            "It's shared with every AWS account: anyone can restore it and read every table.",
+            f"{engine} snapshot" + (f", taken {age:,.0f} days ago." if age is not None else "."),
+            "It isn't encrypted; an encrypted snapshot can't be made public.",
+        ]
+
+        yield Finding(
+            check="public-database-snapshots",
+            module=MODULE,
+            title="Database snapshot anyone can restore",
+            resource=Resource(
+                id=identifier,
+                kind=kind.resource,
+                region=region,
+                name=name_of(tags),
+                arn=str(snapshot.get(kind.arn_key) or "") or None,
+                tags=tags,
+            ),
+            evidence=tuple(evidence),
+            recommendation=(
+                "Make it private, and share it with the one account that needs it if "
+                "there is one. Making it private doesn't recall copies, so treat what "
+                "was in the database as disclosed: change the credentials it held, and "
+                "find out whose data it was."
+            ),
+            confidence=Confidence.HIGH,
+            severity=Severity.HIGH,
+        )
+
+
+def _restorable_by_all(ctx: ScanContext, region: str, kind: _Kind, identifier: str) -> bool:
+    from preflight.core import aws
+
+    try:
+        answer = ctx.call(kind.attributes_action, region=region, **{kind.id_key: identifier})
+    except aws.NotFound:
+        # Deleted since it was listed, which settles the question.
+        return False
+    attributes = (answer.get(kind.result_key) or {}).get(kind.attributes_key) or ()
+    return any(
+        attribute.get("AttributeName") == "restore"
+        and "all" in (attribute.get("AttributeValues") or ())
+        for attribute in attributes
+    )
+
+
 PUBLIC_SNAPSHOTS = Check(
     key="public-snapshots",
     title="Public snapshots and images",
     looks_for="Disk snapshots and machine images that any AWS account can copy.",
     actions=("ec2:DescribeSnapshots", "ec2:DescribeImages"),
     run=public_snapshots,
+)
+
+PUBLIC_DATABASE_SNAPSHOTS = Check(
+    key="public-database-snapshots",
+    title="Public database snapshots",
+    looks_for="RDS and Aurora snapshots that any AWS account can restore.",
+    actions=(
+        "rds:DescribeDBSnapshots",
+        "rds:DescribeDBSnapshotAttributes",
+        "rds:DescribeDBClusterSnapshots",
+        "rds:DescribeDBClusterSnapshotAttributes",
+    ),
+    run=public_database_snapshots,
 )
