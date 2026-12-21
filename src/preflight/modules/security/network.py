@@ -119,13 +119,33 @@ def open_security_groups(ctx: ScanContext) -> Iterator[Finding]:
             )
 
 
+def admits_anyone(permissions: Any, port: int) -> bool:
+    """Whether these rules let the whole internet reach a TCP port."""
+    for rule in permissions:
+        if not _from_anywhere(rule):
+            continue
+        protocol = str(rule.get("IpProtocol", ""))
+        if protocol == "-1":
+            return True
+        if protocol not in ("tcp", "6"):
+            continue
+        low = int(rule.get("FromPort", 0))
+        if low <= port <= int(rule.get("ToPort", low)):
+            return True
+    return False
+
+
+def _from_anywhere(rule: dict[str, Any]) -> bool:
+    sources = [r.get("CidrIp") for r in rule.get("IpRanges") or ()]
+    sources += [r.get("CidrIpv6") for r in rule.get("Ipv6Ranges") or ()]
+    return ANYWHERE_V4 in sources or ANYWHERE_V6 in sources
+
+
 def _exposure(permissions: Any) -> list[str]:
     """What each world-open rule exposes, in words. Empty if nothing sensitive."""
     found: list[str] = []
     for rule in permissions:
-        sources = [r.get("CidrIp") for r in rule.get("IpRanges") or ()]
-        sources += [r.get("CidrIpv6") for r in rule.get("Ipv6Ranges") or ()]
-        if ANYWHERE_V4 not in sources and ANYWHERE_V6 not in sources:
+        if not _from_anywhere(rule):
             continue
         protocol = str(rule.get("IpProtocol", ""))
         if protocol == "-1":

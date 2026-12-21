@@ -1236,6 +1236,24 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
             "AvailabilityZone": "us-east-1a",
             "TagList": _tags(Name="app-prod", Environment="production"),
         },
+        {
+            # A copy of production to rehearse the migration on, public so a
+            # laptop could reach it, using the group opened for the occasion.
+            "DBInstanceIdentifier": "migration-rehearsal",
+            "DBInstanceArn": "arn:aws:rds:us-east-1:123456789012:db:migration-rehearsal",
+            "DBInstanceStatus": "available",
+            "DBInstanceClass": "db.t4g.medium",
+            "Engine": "postgres",
+            "AllocatedStorage": 500,
+            "StorageType": "gp3",
+            "MultiAZ": False,
+            "BackupRetentionPeriod": 1,
+            "AvailabilityZone": "us-east-1b",
+            "PubliclyAccessible": True,
+            "Endpoint": {"Port": 5432},
+            "VpcSecurityGroups": [{"VpcSecurityGroupId": "sg-0db0deb000000db01"}],
+            "TagList": _tags(Name="migration-rehearsal", Environment="staging", Owner="data"),
+        },
     ],
     "eu-west-1": [
         {
@@ -1251,6 +1269,10 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
             "BackupRetentionPeriod": 0,
             "AvailabilityZone": "eu-west-1b",
             "InstanceCreateTime": "2025-09-01T00:00:00+00:00",
+            # A public address, but its group only admits the VPC.
+            "PubliclyAccessible": True,
+            "Endpoint": {"Port": 3306},
+            "VpcSecurityGroups": [{"VpcSecurityGroupId": "sg-0e0000000000eu001"}],
             "TagList": _tags(Name="reports-eu", Owner="data"),
         },
     ],

@@ -308,7 +308,7 @@ def test_demo_reports_each_check_as_it_finishes(workdir):
     """The sample arrives a line at a time, like the scan it imitates."""
     result = invoke("demo")
     lines = [line for line in result.stderr.splitlines() if line.startswith("  ! ")]
-    assert len(lines) == 32, "every check in the sample finds something"
+    assert len(lines) == 33, "every check in the sample finds something"
 
 
 def test_the_sample_does_not_sit_there_pausing_down_a_pipe(workdir, monkeypatch):
@@ -562,8 +562,8 @@ def test_an_account_with_nothing_wrong_says_so(workdir, monkeypatch):
 
     data = json.loads(next(workdir.glob("*.json")).read_text(encoding="utf-8"))
     assert data["summary"]["findings"] == 0
-    assert data["summary"]["checks_run"] == 32, (
-        "nine cost, three observability, eight security, six reliability, three delivery, "
+    assert data["summary"]["checks_run"] == 33, (
+        "nine cost, three observability, nine security, six reliability, three delivery, "
         "three bus factor"
     )
     assert data["spend"] is None
