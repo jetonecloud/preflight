@@ -31,3 +31,37 @@ def test_a_profile_is_taken_out_of_the_command():
     )
     assert redactor.command("preflight scan --profile acme").endswith("--profile <redacted>")
     assert Redactor(False).command(command) == command
+
+
+def test_a_name_is_known_before_its_own_finding_comes_up():
+    redactor = Redactor(True)
+    redactor.learn([("orders", "s3:bucket"), ("orders-db", "rds:db")])
+    assert redactor.text("orders-db writes to orders.") == "rds-db-1 writes to s3-bucket-1."
+
+
+def test_a_name_that_is_part_of_a_word_leaves_the_word_alone():
+    redactor = Redactor(True)
+    redactor.learn([("sam", "iam:user")])
+    assert redactor.text("sam has the same key.") == "iam-user-1 has the same key."
+    assert redactor.text("sam-laptop, role/sam") == "iam-user-1-laptop, role/iam-user-1"
+
+
+def test_a_pseudonym_is_not_replaced_again():
+    redactor = Redactor(True)
+    redactor.learn([("orders", "rds:db"), ("db", "s3:bucket")])
+    assert redactor.text("orders and db") == "rds-db-1 and s3-bucket-1"
+
+
+def test_a_user_named_like_their_address_does_not_leave_the_domain():
+    redactor = Redactor(True)
+    redactor.learn([("ana", "iam:user")])
+    assert redactor.text("ana is ana@example.com") == "iam-user-1 is person-1"
+
+
+def test_words_aws_chose_are_not_names():
+    redactor = Redactor(True, account_id="123456789012")
+    assert redactor.identifier("root", "iam:root-user") == "root"
+    assert redactor.identifier("account", "account:changes") == "account"
+    assert redactor.identifier("eu-west-1", "cloudtrail:region") == "eu-west-1"
+    assert redactor.identifier("123456789012", "cloudtrail:account") == "<account>"
+    assert redactor.text("Root signs in to the account.") == "Root signs in to the account."

@@ -57,6 +57,8 @@ All notable changes to this project are documented in this file. The format is b
 - `preflight demo` runs it too, against a sample account with a muted staging alarm, database alarms sent to a topic whose email nobody confirmed, an unwatched database in Ireland, and Lambda logs kept since launch — each next to a near-miss the guards correctly leave alone.
 
 ### Fixed
+- `--redact` only knew the names it had come across so far, so a finding could mention a database or a bucket by name when that resource's own finding came later. Every name is now learnt first, and pseudonyms are numbered in the order the report lists them.
+- `--redact` replaced names inside other words, so a user called `sam` turned "same" into "iam-user-1e", and treated words AWS chose as names: "One user can administer the account-changes-1". The account, the root user, regions and `AdministratorAccess` are now left as they are.
 - `--redact` left the profile's name in the command a report was made with. Profiles tend to be named after the account.
 - `--redact` left email addresses in place - Identity Center usernames, and the value of many Owner tags - so a report shared to be anonymous could still say who held the keys. They now get a stable pseudonym (`person-1`) like any other identifier.
 - `s3:ListAllMyBuckets` and `s3:GetBucketPublicAccessBlock` are called by their S3 operation names (`ListBuckets`, `GetPublicAccessBlock`), which the IAM names don't match.

@@ -220,6 +220,8 @@ def test_it_can_be_redacted_like_any_other_report():
     hidden = report().redact()
     assert "123456789012" not in json.dumps(hidden.to_dict())
     assert hidden.monthly_usd == report().monthly_usd
+    titles = [finding.title for finding in hidden.findings]
+    assert "One user can administer the account" in titles, "prose is left as prose"
 
 
 def test_two_runs_agree():

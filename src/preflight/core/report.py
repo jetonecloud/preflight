@@ -260,13 +260,19 @@ class ScanResult:
         `account` is what to call it instead, for a scan of several.
         """
         redactor = Redactor(True, account_id=self.account.id, placeholder=account)
+        # Every name first, in the order the report lists them: evidence can
+        # mention a resource whose own finding is further down.
+        redactor.learn(
+            (finding.resource.id, finding.resource.kind)
+            for finding in (*self.findings, *(item.finding for item in self.accepted))
+        )
         # Redact once, through the outcomes, then derive the flat list from
         # them - so a finding can't end up with one pseudonym in the headline
         # and another in its section.
         outcomes = tuple(
             replace(
                 outcome,
-                findings=tuple(finding.redacted(redactor) for finding in outcome.findings),
+                findings=tuple(finding.redacted(redactor) for finding in rank(outcome.findings)),
             )
             for outcome in self.outcomes
         )
