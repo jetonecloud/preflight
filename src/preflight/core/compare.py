@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from preflight.core.report import SCHEMA_VERSION
+from preflight.core import export
 
 #: The shape of `preflight diff --json`. Versioned on the same terms as the
 #: scan export: added fields don't bump it, renamed or removed ones do.
@@ -66,17 +66,10 @@ class Snapshot:
     @classmethod
     def from_dict(cls, data: Any, path: Path | None = None) -> Snapshot:
         name = path.name if path else "the export"
-        if not isinstance(data, dict) or "schema_version" not in data:
-            raise CompareError(
-                f"{name} isn't a Preflight export.",
-                "Pass the .json file a scan writes next to its report.",
-            )
-        version = data["schema_version"]
-        if not isinstance(version, int) or version > SCHEMA_VERSION:
-            raise CompareError(
-                f"{name} was written by a newer Preflight (schema {version}).",
-                "Upgrade Preflight to compare it.",
-            )
+        try:
+            export.check_schema(data, name, purpose="compare")
+        except export.ExportError as exc:
+            raise CompareError(str(exc), exc.hint) from exc
         try:
             scan = data["scan"]
             findings = {item["id"]: item for item in data["findings"]}
@@ -104,16 +97,9 @@ class Snapshot:
 def load(path: Path) -> Snapshot:
     """Read a JSON export from disk."""
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise CompareError(f"Couldn't read {path} ({exc.strerror or exc}).") from exc
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise CompareError(
-            f"{path.name} isn't valid JSON (line {exc.lineno}).",
-            "Pass the .json file a scan writes next to its report.",
-        ) from exc
+        data = export.read(path)
+    except export.ExportError as exc:
+        raise CompareError(str(exc), exc.hint) from exc
     return Snapshot.from_dict(data, path)
 
 
