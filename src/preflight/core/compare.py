@@ -432,6 +432,19 @@ def exports_of(directory: Path, account: str) -> list[Snapshot]:
     return found
 
 
+def latest(directory: Path, account: str | None = None) -> Path:
+    """The newest scan in `directory`, or the newest of one account."""
+    found = exports_of(directory, account) if account else exports_in(directory)
+    paths = [snapshot.path for snapshot in found if snapshot.path]
+    if not paths:
+        raise CompareError(
+            f"No Preflight exports in {directory}.",
+            "Name one, or pass --in with the directory scans were written to. "
+            "A redacted export has to be named.",
+        )
+    return paths[-1]
+
+
 def latest_pair(
     directory: Path, earlier: Snapshot | None = None, *, account: str | None = None
 ) -> tuple[Snapshot, Snapshot]:

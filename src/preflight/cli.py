@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -430,6 +431,9 @@ def _deliver(result: Any, out: Path | None, delivery: Delivery) -> None:
         )
     else:
         ui.show_report(result, json_path=_short(json_path) if json_path else None)
+        if json_path:
+            again = f"preflight report {shlex.quote(_short(json_path))} --pdf"
+            ui.print_hint(f"As a PDF, without scanning again: {again}")
     ui.print_scan_footer(result.seconds)
 
 
@@ -1370,6 +1374,83 @@ def diff(
             f"{count} new {'finding' if count == 1 else 'findings'} since the last scan."
         )
         raise typer.Exit(1)
+
+
+@app.command()
+def report(
+    export: Annotated[
+        Path | None,
+        typer.Argument(
+            help="The scan's JSON export. Default: the newest one here.", show_default=False
+        ),
+    ] = None,
+    directory: Annotated[
+        Path | None,
+        typer.Option(
+            "--in", help="Where to look for the newest export when none is named. Default: here."
+        ),
+    ] = None,
+    account: Annotated[
+        str | None,
+        typer.Option(
+            "--account",
+            metavar="NAME",
+            help="Open this account's newest scan: its ID, or its name in the accounts file.",
+            show_default=False,
+        ),
+    ] = None,
+    as_pdf: Annotated[
+        bool, typer.Option("--pdf", help="Write it as a PDF instead of printing it.")
+    ] = False,
+    terminal: Annotated[
+        bool, typer.Option("--terminal", help="Print it here. This is the default.")
+    ] = False,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", help="Directory to write files into. Default: here."),
+    ] = None,
+) -> None:
+    """Open a scan you've already made: the same report, or a PDF of it.
+
+    Reads the JSON export the scan wrote. No AWS calls, no credentials, and
+    the report is the one the scan made, as of the day it ran. Name an
+    export, or name none and it opens the newest in this directory.
+    """
+    from preflight.core import paper
+    from preflight.core.compare import CompareError, latest
+    from preflight.core.export import ExportError, load
+
+    ui.print_banner()
+    if as_pdf and terminal:
+        _fail("--pdf and --terminal ask for different things.", code=2)
+    if export is not None:
+        for flag, given in (("--in", directory is not None), ("--account", account is not None)):
+            if given:
+                _fail(
+                    f"{flag} finds the export to open, and you've named one.",
+                    "Give one or the other.",
+                    code=2,
+                )
+    try:
+        path = export or latest(directory or Path.cwd(), account)
+        result = load(path)
+    except (CompareError, ExportError) as exc:
+        _fail(str(exc), exc.hint, code=2)
+
+    when = result.finished_at.strftime("%Y-%m-%d %H:%M UTC")
+    ui.print_hint(f"Opening {_short(path)}, scanned {when}.")
+
+    if as_pdf:
+        try:
+            written = paper.write(result, out or Path.cwd())
+        except OSError as exc:
+            _fail(f"Couldn't write the PDF ({exc.strerror or exc}).")
+        ui.print_delivered(
+            result, pdf_path=_short(written.path), json_path=None, pages=written.pages
+        )
+    else:
+        ui.show_report(result)
+    ui.print_reopened_footer(_short(path))
 
 
 def _latest_findings(

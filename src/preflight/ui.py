@@ -1279,6 +1279,16 @@ def print_scan_footer(seconds: float) -> None:
         f"  [dim]Read-only: every call was a Get, List or Describe. "
         f"Finished in {seconds:.1f}s.[/dim]"
     )
+    print_book_a_call()
+
+
+def print_reopened_footer(path: str) -> None:
+    """The last line of a report that came from a file, not from an account."""
+    console.print(f"  [dim]Read from {escape(path)}. No AWS calls were made.[/dim]")
+    print_book_a_call()
+
+
+def print_book_a_call() -> None:
     console.print("  [dim]Want a hand fixing these? [/dim]https://jetonecloud.com/book")
 
 
