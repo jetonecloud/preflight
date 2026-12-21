@@ -206,10 +206,13 @@ class DemoClient:
             gateways.append(gateway)
         return {"NatGateways": gateways}
 
-    def _describe_snapshots(self, **_: Any) -> dict[str, Any]:
+    def _describe_snapshots(self, **params: Any) -> dict[str, Any]:
+        everyone = "all" in (params.get("RestorableByUserIds") or ())
         snapshots = []
         for spec in _SNAPSHOTS.get(self.region, []):
             snapshot = dict(spec)
+            if not snapshot.pop("shared_with_everyone", False) and everyone:
+                continue
             snapshot["StartTime"] = self._days_ago(snapshot.pop("age_days"))
             snapshots.append(snapshot)
         return {"Snapshots": snapshots}
@@ -811,6 +814,17 @@ _SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
             "age_days": 20,
             "Description": "nightly",
         },
+        {
+            # Made public to get it to a contractor's account, that one time.
+            "SnapshotId": "snap-0123456789abcdef3",
+            "VolumeId": "vol-0deadbeef00000003",
+            "VolumeSize": 120,
+            "State": "completed",
+            "age_days": 75,
+            "Description": "crm disk for the import",
+            "shared_with_everyone": True,
+            "Tags": _tags(Name="crm-import"),
+        },
     ],
     "eu-west-1": [],
 }
@@ -829,6 +843,14 @@ _IMAGES: dict[str, list[dict[str, Any]]] = {
             "Name": "al2023-ami-2023.6-kernel-6.1-x86_64",
             "age_days": 40,
             "public": True,
+        },
+        {
+            # Published for customers to launch, and tagged to say so.
+            "ImageId": "ami-0a6e27000000b0b01",
+            "Name": "acme-agent-1.4",
+            "age_days": 120,
+            "Public": True,
+            "Tags": _tags(**{"preflight:ignore": "published for customers"}),
         },
     ],
     "eu-west-1": [],
@@ -1497,7 +1519,8 @@ _LOG_GROUPS: dict[str, list[dict[str, Any]]] = {
 # but kept the access key from the first week's CLI setup; the original
 # contractor still has a console password; CI moved to OIDC and left its old
 # key behind; somebody opened Postgres to the world to debug a migration;
-# and the exports bucket was made public "just for the demo". The one trail
+# and the exports bucket was made public "just for the demo". A disk snapshot
+# went public to reach a contractor's account, and stayed public. The one trail
 # was created in us-east-1 only, so Ireland goes unrecorded.
 
 _ACCOUNT_SUMMARY: dict[str, int] = {

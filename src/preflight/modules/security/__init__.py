@@ -1,11 +1,12 @@
 """Security & IAM: the doors that are open, and who has keys to them.
 
-Six checks, none priced: what a public bucket or a root user without MFA
+Seven checks, none priced: what a public bucket or a root user without MFA
 costs is measured in incidents, not dollars a month. `identity` reads IAM -
 the root user, console users, access keys - once, from the home region,
 since IAM is global. `network` reads security groups and what's using them,
-`storage` asks S3 which buckets are public, and `trail` asks whether
-CloudTrail is recording any of it.
+`storage` asks S3 which buckets are public, `shared` asks which snapshots
+and images anyone can copy, and `trail` asks whether CloudTrail is recording
+any of it.
 
 As with every module, `iam_actions` is exactly the union of what the checks
 declare plus `support_actions`, and a test holds it to that.
@@ -20,6 +21,7 @@ from preflight.modules.security.identity import (
     STALE_ACCESS_KEYS,
 )
 from preflight.modules.security.network import OPEN_SECURITY_GROUPS
+from preflight.modules.security.shared import PUBLIC_SNAPSHOTS
 from preflight.modules.security.storage import PUBLIC_BUCKETS
 from preflight.modules.security.trail import TRAIL_COVERAGE
 
@@ -27,6 +29,7 @@ from preflight.modules.security.trail import TRAIL_COVERAGE
 CHECKS = (
     ROOT_USER_UNGUARDED,
     PUBLIC_BUCKETS,
+    PUBLIC_SNAPSHOTS,
     OPEN_SECURITY_GROUPS,
     CONSOLE_USERS_WITHOUT_MFA,
     STALE_ACCESS_KEYS,
@@ -44,8 +47,8 @@ SUPPORT_ACTIONS = (
 SECURITY = Module(
     key="security",
     name="Security & IAM",
-    summary="Root user and console MFA, stale access keys, public buckets, "
-    "open security groups, CloudTrail.",
+    summary="Root user and console MFA, stale access keys, public buckets "
+    "and snapshots, open security groups, CloudTrail.",
     status=ModuleStatus.AVAILABLE,
     checks=CHECKS,
     support_actions=SUPPORT_ACTIONS,
@@ -67,6 +70,9 @@ SECURITY = Module(
         "s3:GetBucketLocation",
         "s3:GetBucketPolicyStatus",
         "s3:GetBucketPublicAccessBlock",
+        # Which disks anyone can copy.
+        "ec2:DescribeSnapshots",
+        "ec2:DescribeImages",
         # Whether anything is writing it all down.
         "cloudtrail:DescribeTrails",
         "cloudtrail:GetTrailStatus",
