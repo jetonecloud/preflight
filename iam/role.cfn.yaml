@@ -61,6 +61,7 @@ Resources:
               - rds:DescribeDBInstances
               - rds:DescribeDBSnapshots
               - acm:ListCertificates
+              - acm:DescribeCertificate
               - s3:ListAllMyBuckets
               - s3:GetBucketLocation
               - s3:GetBucketPolicyStatus

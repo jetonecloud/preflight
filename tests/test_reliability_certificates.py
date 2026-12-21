@@ -118,6 +118,103 @@ def test_believes_the_tags():
     assert found.confidence is Confidence.HIGH
 
 
+# --- renewals -------------------------------------------------------------
+
+
+def renewing(status="PENDING_VALIDATION", updated=5, left=40, names=("DNS",), **extra):
+    """An ACM certificate in its renewal window, and what ACM says about it."""
+    summary = {
+        "RenewalStatus": status,
+        "UpdatedAt": days_ago(updated),
+        "DomainValidationOptions": [
+            {"ValidationStatus": "PENDING_VALIDATION", "ValidationMethod": method}
+            for method in names
+        ],
+        **extra,
+    }
+    detail = {"Certificate": {"RenewalSummary": summary}}
+    return account(issued(left=left), describe_certificate=detail)
+
+
+def test_flags_a_renewal_waiting_on_a_dns_record():
+    (found,) = findings(EXPIRING_CERTIFICATES, renewing())
+    assert found.title == "Certificate in use whose renewal is stuck"
+    assert found.level is Severity.MEDIUM
+    assert "1 of its 1 name(s)" in found.evidence[0]
+    assert "in 40 days" in found.evidence[1]
+    assert "CNAME" in found.recommendation
+
+
+def test_a_stuck_renewal_gets_more_urgent():
+    (found,) = findings(EXPIRING_CERTIFICATES, renewing(left=10))
+    assert found.level is Severity.HIGH
+
+
+def test_a_renewal_that_just_started_is_given_time():
+    assert findings(EXPIRING_CERTIFICATES, renewing(updated=1)) == ()
+
+
+def test_but_not_when_time_is_short():
+    assert len(findings(EXPIRING_CERTIFICATES, renewing(updated=1, left=20))) == 1
+
+
+def test_email_validation_needs_an_email_approving():
+    (found,) = findings(EXPIRING_CERTIFICATES, renewing(names=("EMAIL",)))
+    assert "email" in found.recommendation
+    assert "CNAME" not in found.recommendation
+
+
+def test_a_failed_renewal_says_why_when_acm_does():
+    failed = renewing("FAILED", updated=0, RenewalStatusReason="CAA_ERROR")
+    (found,) = findings(EXPIRING_CERTIFICATES, failed)
+    assert found.title == "Certificate in use that ACM failed to renew"
+    assert "CAA record" in found.evidence[0]
+    (vague,) = findings(EXPIRING_CERTIFICATES, renewing("FAILED", RenewalStatusReason="OTHER"))
+    assert vague.evidence[0] == "ACM tried to renew it and gave up."
+
+
+@pytest.mark.parametrize("status", ["PENDING_AUTO_RENEWAL", "SUCCESS"])
+def test_a_renewal_in_hand_is_left_alone(status):
+    assert findings(EXPIRING_CERTIFICATES, renewing(status, left=20)) == ()
+
+
+def test_healthy_certificates_cost_no_extra_calls():
+    ctx = make_context(account(issued(left=150), certificate("other", left=150)))
+    run_check(ctx, EXPIRING_CERTIFICATES)
+    calls = ctx.session.client("acm", "us-east-1").calls
+    assert [method for method, _ in calls] == ["list_certificates"]
+
+
+def test_says_what_would_go_down_without_naming_it():
+    users = [
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/secret-a/1",
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/secret-b/2",
+        "arn:aws:cloudfront::123456789012:distribution/E1",
+    ]
+    responses = account(certificate(), describe_certificate={"Certificate": {"InUseBy": users}})
+    (found,) = findings(EXPIRING_CERTIFICATES, responses)
+    assert "It's used by 2 load balancers and 1 CloudFront distribution." in found.evidence
+
+
+def test_a_certificate_deleted_mid_scan_doesnt_fail_the_check():
+    gone = denied("DescribeCertificate", code="ResourceNotFoundException")
+    assert (
+        findings(EXPIRING_CERTIFICATES, account(issued(left=20), describe_certificate=gone)) == ()
+    )
+
+
+def test_skipped_when_the_renewal_cant_be_read():
+    outcome = run(
+        EXPIRING_CERTIFICATES,
+        account(issued(left=20), describe_certificate=denied("DescribeCertificate")),
+    )
+    assert outcome.status == "skipped"
+    assert outcome.missing_action == "acm:DescribeCertificate"
+
+
+# --- the calls it makes ---------------------------------------------------
+
+
 def test_asks_for_every_key_type():
     """Left to itself, ACM lists RSA 2048 and says nothing about the rest."""
     ctx = make_context(account())

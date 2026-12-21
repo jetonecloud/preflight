@@ -73,8 +73,9 @@ RELIABILITY = Module(
         "ecs:ListClusters",
         "ecs:ListServices",
         "ecs:DescribeServices",
-        # Certificates, and when they run out.
+        # Certificates: when they run out, and whether ACM is renewing them.
         "acm:ListCertificates",
+        "acm:DescribeCertificate",
         # Who owns it, and whether they've asked us to look away.
         "tag:GetResources",
     ),

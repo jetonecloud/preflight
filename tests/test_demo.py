@@ -164,6 +164,7 @@ def test_the_sample_can_break_as_well():
     assert "api-asg" in ids, "deaf to its load balancer's health checks"
     assert "batch-workers" in ids, "healing suspended to debug an AMI, last spring"
     assert "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a01" in ids, "the shop's, imported by hand"
+    assert "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a03" in ids, "its validation record was deleted"
 
 
 def test_the_reliability_guards_hold_on_the_sample_account():
@@ -175,6 +176,7 @@ def test_the_reliability_guards_hold_on_the_sample_account():
     assert "main/web" not in reliable, "three tasks in two subnets"
     assert "main/preview" not in reliable, "a preview environment"
     assert "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a02" not in reliable, "nothing serves it"
+    assert "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a04" not in reliable, "ACM has it in hand"
     assert "main/report-builder" not in reliable, "two days old"
 
 

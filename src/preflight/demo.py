@@ -315,6 +315,18 @@ class DemoClient:
             summaries.append(summary)
         return {"CertificateSummaryList": summaries}
 
+    def _describe_certificate(self, **params: Any) -> dict[str, Any]:
+        for spec in _CERTIFICATES.get(self.region, []):
+            if self._certificate_arn(spec) != params.get("CertificateArn"):
+                continue
+            detail: dict[str, Any] = {"InUseBy": spec.get("used_by", [])}
+            if "renewal" in spec:
+                renewal = dict(spec["renewal"])
+                renewal["UpdatedAt"] = self._days_ago(renewal.pop("updated_days_ago"))
+                detail["RenewalSummary"] = renewal
+            return {"Certificate": detail}
+        return {}
+
     def _certificate_arn(self, spec: dict[str, Any]) -> str:
         return f"arn:aws:acm:{self.region}:{ACCOUNT_ID}:certificate/{spec['id']}"
 
@@ -1241,7 +1253,8 @@ _DB_SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
 }
 
 #: The shop's certificate was bought from a registrar two owners ago and
-#: imported by hand. The rest are ACM's own.
+#: imported by hand. The API's is ACM's own, but someone tidying up DNS deleted
+#: the record that proves the domain is theirs.
 _CERTIFICATES: dict[str, list[dict[str, Any]]] = {
     "us-east-1": [
         {
@@ -1252,6 +1265,10 @@ _CERTIFICATES: dict[str, list[dict[str, Any]]] = {
             "InUse": True,
             "days_left": 11.5,
             "lifetime_days": 365,
+            "used_by": [
+                "arn:aws:elasticloadbalancing:us-east-1:123456789012:"
+                "loadbalancer/app/prod-alb/50dc6c495c0c9188"
+            ],
         },
         # Expires sooner, but nothing serves it any more.
         {
@@ -1262,6 +1279,35 @@ _CERTIFICATES: dict[str, list[dict[str, Any]]] = {
             "InUse": False,
             "days_left": 4.5,
             "lifetime_days": 365,
+        },
+        {
+            "id": "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a03",
+            "DomainName": "api.example.com",
+            "Type": "AMAZON_ISSUED",
+            "RenewalEligibility": "ELIGIBLE",
+            "InUse": True,
+            "days_left": 38.5,
+            "lifetime_days": 198,
+            "used_by": [f"arn:aws:cloudfront::{ACCOUNT_ID}:distribution/E1EXAMPLEDEMO"],
+            "renewal": {
+                "RenewalStatus": "PENDING_VALIDATION",
+                "updated_days_ago": 6,
+                "DomainValidationOptions": [
+                    {"ValidationStatus": "SUCCESS", "ValidationMethod": "DNS"},
+                    {"ValidationStatus": "PENDING_VALIDATION", "ValidationMethod": "DNS"},
+                ],
+            },
+        },
+        # Due soon too, but ACM has it in hand.
+        {
+            "id": "5e0c1a52-7d3b-4c1e-9a64-0c8d2f6b1a04",
+            "DomainName": "www.example.com",
+            "Type": "AMAZON_ISSUED",
+            "RenewalEligibility": "ELIGIBLE",
+            "InUse": True,
+            "days_left": 41.5,
+            "lifetime_days": 198,
+            "renewal": {"RenewalStatus": "PENDING_AUTO_RENEWAL", "updated_days_ago": 2},
         },
     ],
 }
