@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 33
+    assert len(result.outcomes) == 34
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -294,3 +294,12 @@ def test_the_sample_report_shows_what_accepting_looks_like():
     text = " ".join(captured.get().split())
     assert "1 more was accepted in preflight.toml and isn't counted here" in text
     assert "Accepted: The rollback point for the v2 cutover." in text
+
+
+def test_the_sample_has_one_database_stored_unencrypted():
+    found = {
+        finding.resource.id
+        for finding in report().findings
+        if finding.check == "unencrypted-storage" and finding.resource.kind.startswith("rds:")
+    }
+    assert found == {"reports-eu"}, "app-prod is encrypted, and the rehearsal copy is staging"

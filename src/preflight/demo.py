@@ -1220,6 +1220,7 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
             "Engine": "postgres",
             "AllocatedStorage": 1000,
             "StorageType": "gp2",
+            "StorageEncrypted": True,
             "TagList": _tags(Name="analytics-staging", Owner="data"),
         },
         {
@@ -1233,6 +1234,7 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
             "StorageType": "gp3",
             "MultiAZ": True,
             "BackupRetentionPeriod": 7,
+            "StorageEncrypted": True,
             "AvailabilityZone": "us-east-1a",
             "TagList": _tags(Name="app-prod", Environment="production"),
         },

@@ -1,13 +1,13 @@
 """Security & IAM: the doors that are open, and who has keys to them.
 
-Nine checks, none priced: what a public bucket or a root user without MFA
+Ten checks, none priced: what a public bucket or a root user without MFA
 costs is measured in incidents, not dollars a month. `identity` reads IAM -
 the root user, console users, access keys - once, from the home region,
 since IAM is global. `network` reads security groups and what's using them,
 `storage` asks S3 which buckets are public, `shared` asks which snapshots
 and images anyone can copy, `databases` which databases anyone can connect
-to, and `trail` asks whether CloudTrail is recording
-any of it.
+to, `encryption` what's stored unencrypted, and `trail` asks whether
+CloudTrail is recording any of it.
 
 As with every module, `iam_actions` is exactly the union of what the checks
 declare plus `support_actions`, and a test holds it to that.
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from preflight.modules.base import Module, ModuleStatus
 from preflight.modules.security.databases import PUBLIC_DATABASES
+from preflight.modules.security.encryption import UNENCRYPTED_STORAGE
 from preflight.modules.security.identity import (
     CONSOLE_USERS_WITHOUT_MFA,
     ROOT_USER_UNGUARDED,
@@ -37,6 +38,7 @@ CHECKS = (
     OPEN_SECURITY_GROUPS,
     CONSOLE_USERS_WITHOUT_MFA,
     STALE_ACCESS_KEYS,
+    UNENCRYPTED_STORAGE,
     TRAIL_COVERAGE,
 )
 
