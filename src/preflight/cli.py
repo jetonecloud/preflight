@@ -1414,6 +1414,12 @@ def report(
     as_json: Annotated[
         bool, typer.Option("--json", help="With --redact, write the redacted JSON export too.")
     ] = False,
+    as_markdown: Annotated[
+        bool,
+        typer.Option(
+            "--markdown", help="Write it as Markdown too, for an issue, a pull request or a ticket."
+        ),
+    ] = False,
     out: Annotated[
         Path | None,
         typer.Option("--out", "-o", help="Directory to write files into. Default: here."),
@@ -1425,10 +1431,11 @@ def report(
     the report is the one the scan made, as of the day it ran. Name an
     export, or name none and it opens the newest in this directory.
 
+    --markdown writes a copy to paste into an issue or a ticket as well.
     --redact makes a copy to share, with the account taken out of it. The
     export it was made from is left as it is.
     """
-    from preflight.core import paper
+    from preflight.core import markdown, paper
     from preflight.core import report as report_file
     from preflight.core.compare import CompareError, latest
     from preflight.core.export import ExportError, load
@@ -1470,6 +1477,7 @@ def report(
     try:
         json_path = _short(report_file.write(result, target)) if as_json else None
         written = paper.write(result, target) if as_pdf else None
+        markdown_path = _short(markdown.write(result, target)) if as_markdown else None
     except OSError as exc:
         _fail(f"Couldn't write into {target} ({exc.strerror or exc}).")
     if written:
@@ -1478,6 +1486,8 @@ def report(
         )
     else:
         ui.show_report(result, json_path=json_path)
+    if markdown_path:
+        ui.print_markdown_written(markdown_path)
     ui.print_reopened_footer(None if result.redacted else _short(path))
 
 

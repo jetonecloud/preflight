@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from preflight import demo
 from preflight.cli import app
-from preflight.core import paper
+from preflight.core import markdown, paper
 from preflight.core import report as report_module
 
 ENV = {"COLUMNS": "200", "TERM": "dumb", "NO_COLOR": "1"}
@@ -192,3 +192,33 @@ def test_json_alone_would_only_copy_the_file(workdir, sample):
 )
 def test_an_accept_file_named_after_the_account_goes_too(sample, path, shown):
     assert replace(sample, accept_file=path).redact().accept_file == shown
+
+
+def test_markdown_is_written_alongside_the_report(workdir, sample):
+    path = scanned(sample, workdir)
+    result = invoke(path, "--markdown")
+    assert result.exit_code == 0, result.stderr
+    written = workdir / f"{sample.filename_stem()}.md"
+    assert written.read_text(encoding="utf-8") == markdown.build(sample)
+    assert f"Markdown, for an issue or a ticket: ./{written.name}" in result.stderr
+    assert "How these numbers were worked out" in result.stderr, "the report is still shown"
+
+
+def test_markdown_goes_with_the_pdf_and_into_out(workdir, sample):
+    path = scanned(sample, workdir)
+    result = invoke(path, "--markdown", "--pdf", "--out", "shared")
+    assert result.exit_code == 0, result.stderr
+    names = sorted(item.name for item in (workdir / "shared").iterdir())
+    stem = sample.filename_stem()
+    assert names == [f"{stem}.md", f"{stem}.pdf"]
+
+
+def test_redacted_markdown_has_no_account_in_it(workdir, sample):
+    path = scanned(sample, workdir)
+    result = invoke(path, "--markdown", "--redact")
+    assert result.exit_code == 0, result.stderr
+    (written,) = workdir.glob("*.md")
+    text = written.read_text(encoding="utf-8")
+    assert "> **Redacted.**" in text
+    assert sample.account.id not in text
+    assert sample.account.id not in written.name

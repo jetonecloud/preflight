@@ -1282,6 +1282,13 @@ def print_scan_footer(seconds: float) -> None:
     print_book_a_call()
 
 
+def print_markdown_written(path: str) -> None:
+    """Where the Markdown went, and what it's for."""
+    console.print(
+        _indented(f"[dim]Markdown, for an issue or a ticket:[/dim] [cyan]{escape(path)}[/cyan]\n")
+    )
+
+
 def print_reopened_footer(path: str | None) -> None:
     """The last line of a report that came from a file, not from an account.
 
