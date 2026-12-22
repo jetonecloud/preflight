@@ -256,3 +256,10 @@ def test_a_mistake_in_the_file_stops_it_before_aws_is_called(workdir, opened):
     assert result.exit_code == 2
     assert "regoins" in result.stderr
     assert opened == []
+
+
+def test_markdown_for_each_account(workdir, opened):
+    assert invoke("--yes", "--markdown", "--no-json").exit_code == 0
+    written = sorted(workdir.glob("preflight-report-*.md"))
+    assert len(written) == 2
+    assert all(path.read_text(encoding="utf-8").startswith("# Preflight") for path in written)

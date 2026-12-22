@@ -342,6 +342,9 @@ class Delivery:
 
     format: str = TERMINAL
     json: bool = True
+    #: A Markdown copy as well, for an issue or a ticket. Only ever asked
+    #: for with --markdown, so it's never a question.
+    markdown: bool = False
 
     @property
     def as_pdf(self) -> bool:
@@ -417,10 +420,11 @@ def _deliver(result: Any, out: Path | None, delivery: Delivery) -> None:
     Files are written before anything is printed, so the line that names one
     is a fact rather than an intention.
     """
-    from preflight.core import paper, report
+    from preflight.core import markdown, paper, report
 
     directory = out or Path.cwd()
     json_path = report.write(result, directory) if delivery.json else None
+    markdown_path = markdown.write(result, directory) if delivery.markdown else None
     if delivery.as_pdf:
         written = paper.write(result, directory)
         ui.print_delivered(
@@ -434,6 +438,8 @@ def _deliver(result: Any, out: Path | None, delivery: Delivery) -> None:
         if json_path:
             again = f"preflight report {shlex.quote(_short(json_path))} --pdf"
             ui.print_hint(f"As a PDF, without scanning again: {again}")
+    if markdown_path:
+        ui.print_markdown_written(_short(markdown_path))
     ui.print_scan_footer(result.seconds)
 
 
@@ -461,6 +467,10 @@ def demo(
         bool,
         typer.Option("--terminal", help="Print the sample report here, without asking."),
     ] = False,
+    as_markdown: Annotated[
+        bool,
+        typer.Option("--markdown", help="Write the sample report as Markdown too."),
+    ] = False,
 ) -> None:
     """Print a sample report, with no AWS account and no credentials.
 
@@ -477,11 +487,14 @@ def demo(
         "  [dim]Sample data for a made-up account. No AWS calls, no credentials.[/dim]\n"
     )
 
-    delivery = _resolve_delivery(
-        as_pdf=as_pdf,
-        terminal=terminal,
-        no_json=no_json,
-        ask=_interactive(),
+    delivery = replace(
+        _resolve_delivery(
+            as_pdf=as_pdf,
+            terminal=terminal,
+            no_json=no_json,
+            ask=_interactive(),
+        ),
+        markdown=as_markdown,
     )
 
     def starting(check: Any, status: Any) -> None:
@@ -620,6 +633,7 @@ def _audit(
     yes: bool,
     accept_file: Path | None = None,
     no_accept: bool = False,
+    as_markdown: bool = False,
 ) -> None:
     """Read the account and report on it.
 
@@ -671,11 +685,14 @@ def _audit(
 
     # Settled before the account is read, so the last thing asked is still
     # "go" and the scan can finish on its own.
-    delivery = _resolve_delivery(
-        as_pdf=as_pdf,
-        terminal=terminal,
-        no_json=no_json,
-        ask=_interactive() and not yes,
+    delivery = replace(
+        _resolve_delivery(
+            as_pdf=as_pdf,
+            terminal=terminal,
+            no_json=no_json,
+            ask=_interactive() and not yes,
+        ),
+        markdown=as_markdown,
     )
 
     _confirm_reading("Read the account now?", yes=yes)
@@ -798,6 +815,7 @@ def _audit_accounts(
     redact: bool,
     yes: bool,
     no_accept: bool,
+    as_markdown: bool = False,
 ) -> None:
     """Read every account a file lists, then say what they add up to.
 
@@ -885,7 +903,9 @@ def _audit_accounts(
         scan = overview.AccountScan(entry.name, result)
         if redact:
             scan = scan.redact(len(scans) + 1)
-        files = _write_account(scan.result, out, json=not no_json, as_pdf=as_pdf)
+        files = _write_account(
+            scan.result, out, json=not no_json, as_pdf=as_pdf, as_markdown=as_markdown
+        )
         scans.append(replace(scan, files=files))
 
     if not scans:
@@ -969,18 +989,22 @@ def _sign_in(
     return reachable, unread
 
 
-def _write_account(result: Any, out: Path | None, *, json: bool, as_pdf: bool) -> tuple[str, ...]:
+def _write_account(
+    result: Any, out: Path | None, *, json: bool, as_pdf: bool, as_markdown: bool = False
+) -> tuple[str, ...]:
     """One account's files, written as soon as it's read.
 
     Not saved up for the end: somebody who stops after three accounts of
     five keeps the three.
     """
-    from preflight.core import paper, report
+    from preflight.core import markdown, paper, report
 
     directory = out or Path.cwd()
     files = []
     if as_pdf:
         files.append(_short(paper.write(result, directory).path))
+    if as_markdown:
+        files.append(_short(markdown.write(result, directory)))
     if json:
         files.append(_short(report.write(result, directory)))
     return tuple(files)
@@ -1112,6 +1136,13 @@ def scan(
         bool,
         typer.Option("--terminal", help="Read the report in the terminal, without asking."),
     ] = False,
+    as_markdown: Annotated[
+        bool,
+        typer.Option(
+            "--markdown",
+            help="Write the report as Markdown too, for an issue, a pull request or a ticket.",
+        ),
+    ] = False,
     redact: Annotated[
         bool,
         typer.Option(
@@ -1207,6 +1238,7 @@ def scan(
                 redact=redact,
                 yes=yes,
                 no_accept=no_accept,
+                as_markdown=as_markdown,
             )
             return
         _audit(
@@ -1225,6 +1257,7 @@ def scan(
             yes=yes,
             accept_file=accept_file,
             no_accept=no_accept,
+            as_markdown=as_markdown,
         )
         return
 
@@ -1234,6 +1267,7 @@ def scan(
         ("--region", bool(region)),
         ("--pdf", as_pdf),
         ("--terminal", terminal),
+        ("--markdown", as_markdown),
         ("--accept-file", accept_file is not None),
         ("--no-accept", no_accept),
     ):

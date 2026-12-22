@@ -483,3 +483,10 @@ def test_scan_does_not_import_an_aws_client():
     )
     assert finished.returncode == 0, finished.stderr
     assert finished.stdout.strip() == "False"
+
+
+def test_markdown_without_credentials_says_there_is_no_report(workdir):
+    result = invoke("scan", "-m", "cost", "--save", "--markdown")
+    assert result.exit_code == 0
+    assert "--markdown only applies to a scan" in result.stderr
+    assert not list(workdir.glob("*.md"))

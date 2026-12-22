@@ -567,3 +567,36 @@ def test_an_account_with_nothing_wrong_says_so(workdir, monkeypatch):
         "three bus factor"
     )
     assert data["spend"] is None
+
+
+def test_markdown_is_written_next_to_the_json(workdir, sample_account):
+    result = invoke("scan", "--role-arn", ROLE, "--markdown", "--yes")
+    assert result.exit_code == 0, result.stderr
+    (written,) = files(workdir, ".md")
+    (export,) = files(workdir, ".json")
+    assert written.removesuffix(".md") == export.removesuffix(".json")
+    text = (workdir / written).read_text(encoding="utf-8")
+    assert text.startswith("# Preflight report: account ")
+    assert "Markdown, for an issue or a ticket" in result.stderr
+    assert "How these numbers were worked out" in result.stderr, "it doesn't replace the report"
+
+
+def test_markdown_goes_with_the_pdf(workdir, sample_account):
+    result = invoke("scan", "--role-arn", ROLE, "--markdown", "--pdf", "--no-json", "--yes")
+    assert result.exit_code == 0, result.stderr
+    assert len(files(workdir, ".md")) == len(files(workdir, ".pdf")) == 1
+    assert files(workdir, ".json") == []
+
+
+def test_redacted_markdown_names_no_account(workdir, sample_account):
+    assert invoke("scan", "--role-arn", ROLE, "--markdown", "--redact", "--yes").exit_code == 0
+    (written,) = files(workdir, ".md")
+    assert "123456789012" not in written
+    assert "123456789012" not in (workdir / written).read_text(encoding="utf-8")
+
+
+def test_the_demo_writes_markdown_too(workdir):
+    result = invoke("demo", "--terminal", "--no-json", "--markdown")
+    assert result.exit_code == 0, result.stderr
+    (written,) = files(workdir, ".md")
+    assert "> **Sample data.**" in (workdir / written).read_text(encoding="utf-8")
