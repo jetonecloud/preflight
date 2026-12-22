@@ -143,16 +143,76 @@ def test_a_long_list_is_cut_short():
 
 
 def test_encrypted_ignored_non_production_and_dying_volumes_are_left_alone():
-    assert (
-        disk_findings(
-            volume("vol-a", encrypted=True),
-            volume("vol-b", volume_tags=tags(**{"preflight:ignore": "scratch"})),
-            volume("vol-c", volume_tags=tags(Environment="sandbox")),
-            volume("vol-d", State="deleting"),
-        )
-        == []
+    volumes = (
+        volume("vol-a", encrypted=True),
+        volume("vol-b", volume_tags=tags(**{"preflight:ignore": "scratch"})),
+        volume("vol-c", volume_tags=tags(Environment="sandbox")),
+        volume("vol-d", State="deleting"),
     )
+    assert ebs_findings(with_default(True, *volumes)) == []
 
 
 def test_no_volumes_no_finding():
     assert disk_findings() == []
+
+
+def with_default(on, *volumes):
+    return {**ec2(*volumes), "get_ebs_encryption_by_default": {"EbsEncryptionByDefault": on}}
+
+
+def ebs_findings(responses):
+    return [
+        f for f in findings(UNENCRYPTED_STORAGE, responses) if f.resource.kind == "ec2:ebs-volumes"
+    ]
+
+
+def test_with_the_default_off_the_fix_starts_with_turning_it_on():
+    (finding,) = ebs_findings(with_default(False, volume()))
+    assert finding.level is Severity.MEDIUM
+    assert "new volumes will be unencrypted too" in finding.evidence[-1]
+    assert "aws ec2 enable-ebs-encryption-by-default --region us-east-1" in (finding.recommendation)
+
+
+def test_with_the_default_on_what_is_left_is_older_and_low():
+    (finding,) = ebs_findings(with_default(True, volume()))
+    assert finding.level is Severity.LOW
+    assert "from before it was" in finding.evidence[-1]
+    assert "enable-ebs-encryption-by-default" not in finding.recommendation
+
+
+def test_the_default_off_is_reported_even_when_every_volume_is_encrypted():
+    (finding,) = ebs_findings(
+        with_default(False, volume(encrypted=True), volume("vol-2", encrypted=True))
+    )
+    assert finding.title == "New EBS volumes won't be encrypted"
+    assert finding.level is Severity.LOW
+    assert finding.confidence is Confidence.HIGH
+    assert "Its 2 volumes are encrypted" in finding.evidence[0]
+
+
+def test_the_default_on_and_everything_encrypted_is_clear():
+    assert ebs_findings(with_default(True, volume(encrypted=True))) == []
+
+
+def test_a_region_with_no_volumes_is_not_asked_about_its_default():
+    from conftest import StubSession, make_context
+
+    from preflight.core.scan import run_check
+
+    session = StubSession(with_default(False))
+    outcome = run_check(make_context(session=session), UNENCRYPTED_STORAGE)
+    assert outcome.findings == ()
+    calls = [name for client in session.clients.values() for name, _ in client.calls]
+    assert "get_ebs_encryption_by_default" not in calls
+
+
+def test_without_the_new_permission_the_check_says_which_it_needs():
+    outcome = run(
+        UNENCRYPTED_STORAGE,
+        {
+            **ec2(volume()),
+            "get_ebs_encryption_by_default": denied("GetEbsEncryptionByDefault"),
+        },
+    )
+    assert outcome.status == "skipped"
+    assert outcome.missing_action == "ec2:GetEbsEncryptionByDefault"

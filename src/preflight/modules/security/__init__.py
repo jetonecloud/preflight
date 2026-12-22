@@ -73,8 +73,9 @@ SECURITY = Module(
         "ec2:DescribeNetworkInterfaces",
         # Which databases have a public address, and which are encrypted.
         "rds:DescribeDBInstances",
-        # Which disks are encrypted.
+        # Which disks are encrypted, and whether new ones will be.
         "ec2:DescribeVolumes",
+        "ec2:GetEbsEncryptionByDefault",
         # Which buckets are public.
         "s3:ListAllMyBuckets",
         "s3:GetBucketLocation",

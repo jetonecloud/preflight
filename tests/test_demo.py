@@ -315,3 +315,12 @@ def test_the_sample_has_unencrypted_disks_in_both_regions():
     assert "staging-api-root" in found["us-east-1"].evidence[0]
     assert "jenkins-data" not in found["us-east-1"].evidence[0], "encrypted"
     assert "legal-hold-2024" not in found["eu-west-1"].evidence[0], "ignored"
+
+
+def test_the_sample_encrypts_new_disks_in_one_region_only():
+    found = {
+        finding.resource.region: finding.level.label
+        for finding in report().findings
+        if finding.check == "unencrypted-storage" and finding.resource.kind == "ec2:ebs-volumes"
+    }
+    assert found == {"us-east-1": "low", "eu-west-1": "medium"}

@@ -145,8 +145,13 @@ VOLUME_GONE = frozenset({"deleting", "deleted", "error"})
 
 def _disks(ctx: ScanContext, region: str) -> Iterator[Finding]:
     """One finding per region: the fix is the same for every volume in it."""
+    volumes = ctx.collect("ec2:DescribeVolumes", "Volumes", region=region)
+    if not volumes:
+        # No disks, nothing to protect: a region nobody uses isn't a finding
+        # for having the default off.
+        return
     unencrypted: list[dict[str, Any]] = []
-    for volume in ctx.collect("ec2:DescribeVolumes", "Volumes", region=region):
+    for volume in volumes:
         ctx.looked_at()
         if volume.get("Encrypted") or volume.get("State") in VOLUME_GONE:
             continue
@@ -154,8 +159,18 @@ def _disks(ctx: ScanContext, region: str) -> Iterator[Finding]:
         if ignored(tags) or non_production(tags):
             continue
         unencrypted.append(volume)
+
+    by_default = _encrypted_by_default(ctx, region)
     if unencrypted:
-        yield _disk_finding(region, unencrypted)
+        yield _disk_finding(region, unencrypted, by_default=by_default)
+    elif not by_default:
+        yield _default_finding(region, len(volumes))
+
+
+def _encrypted_by_default(ctx: ScanContext, region: str) -> bool:
+    """Whether the region encrypts every new volume, asked or not."""
+    answer = ctx.call("ec2:GetEbsEncryptionByDefault", region=region)
+    return bool(answer.get("EbsEncryptionByDefault"))
 
 
 def _volume_label(volume: dict[str, Any]) -> str:
@@ -164,7 +179,22 @@ def _volume_label(volume: dict[str, Any]) -> str:
     return f"{name} ({volume_id})" if name else volume_id
 
 
-def _disk_finding(region: str, volumes: list[dict[str, Any]]) -> Finding:
+#: One CLI line turns it on, per region, and changes no existing volume.
+_TURN_ON = "aws ec2 enable-ebs-encryption-by-default --region {region}"
+
+#: What to do about a volume that's already unencrypted.
+_REPLACE = (
+    "An existing volume can't be encrypted in place: snapshot it, copy the "
+    "snapshot with encryption on, and swap in a volume made from the copy at "
+    "the next maintenance window."
+)
+
+
+def _resource(region: str) -> Resource:
+    return Resource(id=region, kind="ec2:ebs-volumes", region=region, name="EBS volumes")
+
+
+def _disk_finding(region: str, volumes: list[dict[str, Any]], *, by_default: bool) -> Finding:
     count = len(volumes)
     size = sum(int(volume.get("Size") or 0) for volume in volumes)
     # Biggest first: they're the ones with the most on them.
@@ -176,21 +206,55 @@ def _disk_finding(region: str, volumes: list[dict[str, Any]]) -> Finding:
         f"{count} EBS {plural} stored unencrypted, {size:,} GB in all: {named}{more}.",
         "A snapshot of an unencrypted volume is unencrypted too, and can be made public.",
     ]
+    if by_default:
+        evidence.append(
+            "Encryption by default is on in this region, so these are from before "
+            "it was. New volumes are encrypted."
+        )
+        recommendation = _REPLACE
+    else:
+        evidence.append(
+            "Encryption by default is off in this region, so new volumes will be "
+            "unencrypted too unless whoever makes them asks."
+        )
+        recommendation = (
+            f"Turn on encryption by default for the region ({_TURN_ON.format(region=region)}), "
+            f"so every new volume is encrypted. {_REPLACE}"
+        )
     return Finding(
         check=CHECK,
         module=MODULE,
         title=f"{count} unencrypted EBS {plural}",
-        resource=Resource(id=region, kind="ec2:ebs-volumes", region=region, name="EBS volumes"),
+        resource=_resource(region),
         evidence=tuple(evidence),
-        recommendation=(
-            "Turn on EBS encryption by default for the region, so every new volume "
-            "is encrypted. An existing volume can't be encrypted in place: snapshot "
-            "it, copy the snapshot with encryption on, and swap in a volume made "
-            "from the copy at the next maintenance window."
-        ),
+        recommendation=recommendation,
         # What's on a disk is invisible from here: it could be a cache.
         confidence=Confidence.MEDIUM,
-        severity=Severity.MEDIUM,
+        # The default being on means the problem has stopped growing.
+        severity=Severity.LOW if by_default else Severity.MEDIUM,
+    )
+
+
+def _default_finding(region: str, count: int) -> Finding:
+    plural = "volume" if count == 1 else "volumes"
+    return Finding(
+        check=CHECK,
+        module=MODULE,
+        title="New EBS volumes won't be encrypted",
+        resource=_resource(region),
+        evidence=(
+            f"Encryption by default is off in this region. Its {count} {plural} "
+            "are encrypted, because whoever made them asked.",
+            "The next one made by a script, a console click or a tool that doesn't "
+            "ask will be unencrypted.",
+        ),
+        recommendation=(
+            f"Turn it on: {_TURN_ON.format(region=region)}. It costs nothing, "
+            "changes no existing volume, and new volumes use the AWS managed key "
+            "unless you pick another."
+        ),
+        confidence=Confidence.HIGH,
+        severity=Severity.LOW,
     )
 
 
@@ -198,6 +262,6 @@ UNENCRYPTED_STORAGE = Check(
     key=CHECK,
     title="Data stored unencrypted",
     looks_for="Databases and disks stored without encryption, which can't be switched on in place.",
-    actions=("rds:DescribeDBInstances", "ec2:DescribeVolumes"),
+    actions=("rds:DescribeDBInstances", "ec2:DescribeVolumes", "ec2:GetEbsEncryptionByDefault"),
     run=unencrypted_storage,
 )

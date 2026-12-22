@@ -195,6 +195,11 @@ class DemoClient:
         volume.setdefault("Attachments", [])
         return volume
 
+    def _get_ebs_encryption_by_default(self, **_: Any) -> dict[str, Any]:
+        # Turned on in us-east-1 a year ago, after the staging API's disks were
+        # made. Nobody did the same in Ireland.
+        return {"EbsEncryptionByDefault": self.region == "us-east-1"}
+
     def _describe_addresses(self, **_: Any) -> dict[str, Any]:
         return {"Addresses": list(_ADDRESSES.get(self.region, []))}
 
