@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from preflight.core.findings import Finding, Resource, Severity
+from preflight.core.findings import Confidence, Finding, Resource, Severity
 from preflight.core.scan import ScanContext, ignored, name_of, tags_to_dict
 from preflight.modules.base import Check
 from preflight.modules.environment import confidence_for, non_production
@@ -31,6 +31,7 @@ def unencrypted_storage(ctx: ScanContext) -> Iterator[Finding]:
     """Databases and disks stored unencrypted, and regions that won't encrypt new disks."""
     for region in ctx.regions:
         yield from _databases(ctx, region)
+        yield from _disks(ctx, region)
 
 
 # --- databases ------------------------------------------------------------
@@ -133,10 +134,70 @@ def _cluster_finding(
     )
 
 
+# --- disks ----------------------------------------------------------------
+
+#: How many volumes a finding names before it says "and N more".
+NAMED = 5
+
+#: Volume states with nothing on them worth protecting.
+VOLUME_GONE = frozenset({"deleting", "deleted", "error"})
+
+
+def _disks(ctx: ScanContext, region: str) -> Iterator[Finding]:
+    """One finding per region: the fix is the same for every volume in it."""
+    unencrypted: list[dict[str, Any]] = []
+    for volume in ctx.collect("ec2:DescribeVolumes", "Volumes", region=region):
+        ctx.looked_at()
+        if volume.get("Encrypted") or volume.get("State") in VOLUME_GONE:
+            continue
+        tags = tags_to_dict(volume.get("Tags"))
+        if ignored(tags) or non_production(tags):
+            continue
+        unencrypted.append(volume)
+    if unencrypted:
+        yield _disk_finding(region, unencrypted)
+
+
+def _volume_label(volume: dict[str, Any]) -> str:
+    volume_id = str(volume.get("VolumeId"))
+    name = name_of(tags_to_dict(volume.get("Tags")))
+    return f"{name} ({volume_id})" if name else volume_id
+
+
+def _disk_finding(region: str, volumes: list[dict[str, Any]]) -> Finding:
+    count = len(volumes)
+    size = sum(int(volume.get("Size") or 0) for volume in volumes)
+    # Biggest first: they're the ones with the most on them.
+    ranked = sorted(volumes, key=lambda volume: -int(volume.get("Size") or 0))
+    named = ", ".join(_volume_label(volume) for volume in ranked[:NAMED])
+    more = f", and {count - NAMED} more" if count > NAMED else ""
+    plural = "volume" if count == 1 else "volumes"
+    evidence = [
+        f"{count} EBS {plural} stored unencrypted, {size:,} GB in all: {named}{more}.",
+        "A snapshot of an unencrypted volume is unencrypted too, and can be made public.",
+    ]
+    return Finding(
+        check=CHECK,
+        module=MODULE,
+        title=f"{count} unencrypted EBS {plural}",
+        resource=Resource(id=region, kind="ec2:ebs-volumes", region=region, name="EBS volumes"),
+        evidence=tuple(evidence),
+        recommendation=(
+            "Turn on EBS encryption by default for the region, so every new volume "
+            "is encrypted. An existing volume can't be encrypted in place: snapshot "
+            "it, copy the snapshot with encryption on, and swap in a volume made "
+            "from the copy at the next maintenance window."
+        ),
+        # What's on a disk is invisible from here: it could be a cache.
+        confidence=Confidence.MEDIUM,
+        severity=Severity.MEDIUM,
+    )
+
+
 UNENCRYPTED_STORAGE = Check(
     key=CHECK,
     title="Data stored unencrypted",
-    looks_for="Databases stored without encryption, which can't be switched on in place.",
-    actions=("rds:DescribeDBInstances",),
+    looks_for="Databases and disks stored without encryption, which can't be switched on in place.",
+    actions=("rds:DescribeDBInstances", "ec2:DescribeVolumes"),
     run=unencrypted_storage,
 )

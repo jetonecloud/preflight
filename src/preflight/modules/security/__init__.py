@@ -71,8 +71,10 @@ SECURITY = Module(
         # What the network lets in, and whether anything is behind it.
         "ec2:DescribeSecurityGroups",
         "ec2:DescribeNetworkInterfaces",
-        # Which databases have a public address.
+        # Which databases have a public address, and which are encrypted.
         "rds:DescribeDBInstances",
+        # Which disks are encrypted.
+        "ec2:DescribeVolumes",
         # Which buckets are public.
         "s3:ListAllMyBuckets",
         "s3:GetBucketLocation",

@@ -688,6 +688,7 @@ _VOLUMES: dict[str, list[dict[str, Any]]] = {
             "Size": 120,
             "VolumeType": "gp2",
             "age_days": 95,
+            "Encrypted": True,
             "Tags": _tags(Name="jenkins-data"),
         },
         {
@@ -696,6 +697,7 @@ _VOLUMES: dict[str, list[dict[str, Any]]] = {
             "Size": 30,
             "VolumeType": "gp3",
             "age_days": 3,
+            "Encrypted": True,
             "Tags": _tags(Name="restore-test"),
         },
         {
@@ -722,6 +724,7 @@ _VOLUMES: dict[str, list[dict[str, Any]]] = {
             "VolumeType": "gp3",
             "age_days": 300,
             "State": "in-use",
+            "Encrypted": True,
             "Attachments": [{"InstanceId": "i-0b5a9c1d2e3f40001"}],
         },
     ],

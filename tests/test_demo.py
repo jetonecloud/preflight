@@ -303,3 +303,15 @@ def test_the_sample_has_one_database_stored_unencrypted():
         if finding.check == "unencrypted-storage" and finding.resource.kind.startswith("rds:")
     }
     assert found == {"reports-eu"}, "app-prod is encrypted, and the rehearsal copy is staging"
+
+
+def test_the_sample_has_unencrypted_disks_in_both_regions():
+    found = {
+        finding.resource.region: finding
+        for finding in report().findings
+        if finding.check == "unencrypted-storage" and finding.resource.kind == "ec2:ebs-volumes"
+    }
+    assert set(found) == {"us-east-1", "eu-west-1"}
+    assert "staging-api-root" in found["us-east-1"].evidence[0]
+    assert "jenkins-data" not in found["us-east-1"].evidence[0], "encrypted"
+    assert "legal-hold-2024" not in found["eu-west-1"].evidence[0], "ignored"
