@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **Data stored unencrypted.** A tenth security check, `unencrypted-storage`, since AWS can't encrypt a database or a disk in place and an unencrypted snapshot is the only kind that can be made public. See [`docs/security.md`](docs/security.md#data-stored-unencrypted).
+  - RDS databases with storage encryption off. An Aurora cluster is one finding, however many instances; a read replica is fixed with its source and not reported apart.
+  - Unencrypted EBS volumes, one finding per region with the biggest named. Medium severity where encryption by default is off, low where it's on and they predate it.
+  - A region with encryption by default off is reported even when every volume in it is encrypted, at low severity. A region with no volumes isn't.
+  - Non-production and ignored resources are left alone. Nothing is priced.
+  - The role gains `ec2:GetEbsEncryptionByDefault`. A role deployed earlier needs updating; until then the check is reported as skipped.
+  - `preflight demo` shows it: the Irish reporting database, the analytics disk in a region that doesn't encrypt new volumes, and two staging API disks from before us-east-1 started to.
 - **The report as Markdown.** `--markdown` on `preflight report`, `scan` and `demo` writes the report as GitHub-flavoured Markdown next to the JSON, for an issue, a pull request, a wiki page or a ticket. See [`docs/reopening.md`](docs/reopening.md#in-an-issue-or-a-ticket).
   - The same sections as the PDF: the number, the three to do first, an index, every finding with its evidence and arithmetic, what was accepted, what was checked, what the scan couldn't see, and the method.
   - Written alongside the terminal report or the PDF, never instead of them, and never asked about. `--accounts` writes one per account.

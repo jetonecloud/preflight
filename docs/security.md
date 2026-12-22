@@ -1,6 +1,6 @@
 # The Security Check
 
-Nine checks about who can get into the account and what's left open. This
+Ten checks about who can get into the account and what's left open. This
 page is the full reference: what each one looks at, what makes it stay
 quiet, and how severity is set when there's no money to set it by.
 
@@ -30,6 +30,7 @@ preflight scan --modules security --list-checks
 | `open-security-groups` | Security groups that admit `0.0.0.0/0` or `::/0` to admin or database ports, to every port, or to a range of 1,000 ports or more | The open ports are web ports (80, 443 and so on); the source is narrower than the whole internet; no network interface uses the group |
 | `console-users-without-mfa` | IAM users with a console password and no MFA device | The user has MFA, or has no console password; the user is less than 7 days old and hasn't signed in yet |
 | `stale-access-keys` | Active access keys unused for 90 days or more, never used after 30 days, or in use but over a year old | The key is inactive; it was created this month and hasn't been used yet; it's in use and under a year old |
+| `unencrypted-storage` | RDS databases and Aurora clusters with storage encryption off; unencrypted EBS volumes, one finding per region; regions where EBS encryption by default is off | It's encrypted; it's tagged as not production, or ignored; it's a read replica (fixed with its source); a region has no volumes at all |
 | `trail-coverage` | Scanned regions no logging CloudTrail trail covers; trails that exist but have stopped logging | Any multi-region, organisation, or local trail covering the region is logging |
 
 Every threshold above is a constant at the top of the file that implements
@@ -134,6 +135,33 @@ rather than protect it.
 
 The finding is about the key, named by its user.
 
+### Data stored unencrypted
+
+AWS can't encrypt a database or a disk in place. Once one is running
+unencrypted, fixing it means a copy and a cutover, so it's cheaper to find
+out early. An unencrypted snapshot is also the only kind that can be made
+public - the two checks above report the ones that have been.
+
+- **Databases** are read from the same list the public database check uses.
+  Each unencrypted RDS instance is a finding. Aurora encrypts the cluster's
+  storage, so a cluster is one finding however many instances it has. A read
+  replica is encrypted when its source is, so only the source is reported.
+  Medium severity; high confidence when tagged production, medium when
+  untagged.
+- **EBS volumes** are one finding per region, since the fix is the same for
+  each: the five biggest are named, and the rest counted. Medium confidence,
+  because what's on a disk can't be seen from here - it might be a cache.
+- **Encryption by default** is a region setting that encrypts every new
+  volume, asked or not. It costs nothing and changes no existing volume. With
+  it off, unencrypted volumes keep coming, so the finding is medium and the
+  fix starts with `aws ec2 enable-ebs-encryption-by-default --region <region>`.
+  With it on, what's left predates it, and is low. A region where every
+  volume is encrypted but the default is off is a low finding of its own: the
+  next volume a script makes won't be. A region with no volumes isn't asked.
+
+Nothing is priced: encrypting with the AWS managed keys is free, and no
+saving comes of it.
+
 ### CloudTrail coverage
 
 Every scanned region should be covered by a trail that's logging: a
@@ -170,12 +198,14 @@ None of these findings has a dollar figure, so each check sets its own:
 | An access key unused for a year | High |
 | A trail that has stopped logging; no trail at all | High |
 | SSH open to the internet | Medium |
+| An unencrypted database, or unencrypted volumes where new ones won't be encrypted | Medium |
 | A console password unused for 90 days, without MFA | Medium |
 | An access key unused for 90 days, or never used | Medium |
 | A region no trail covers | Medium |
 | A bucket with no Block Public Access | Low |
 | A database with public access, behind a closed group | Low |
 | An access key in use but over a year old | Low |
+| Unencrypted volumes from before encryption by default; the default off with every volume encrypted | Low |
 
 ## What the scan reads
 
@@ -192,7 +222,9 @@ None of these findings has a dollar figure, so each check sets its own:
 | `ec2:DescribeSnapshots`, `ec2:DescribeImages` | Your snapshots and images, and which are public |
 | `rds:DescribeDBSnapshots`, `rds:DescribeDBClusterSnapshots` | Manual database snapshots, and whether they're encrypted |
 | `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshotAttributes` | Who can restore each unencrypted one |
-| `rds:DescribeDBInstances` | Which databases have public access, their port and their groups |
+| `rds:DescribeDBInstances` | Which databases have public access, their port and their groups, and which are encrypted |
+| `ec2:DescribeVolumes` | Which volumes are encrypted |
+| `ec2:GetEbsEncryptionByDefault` | Whether a region encrypts new volumes |
 | `ec2:DescribeSecurityGroups` | The rules |
 | `ec2:DescribeNetworkInterfaces` | Whether anything uses a group |
 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation` | The buckets, and which region each is in |
@@ -211,7 +243,8 @@ Shipping this module added `iam:GetLoginProfile`, `iam:ListUserTags` and
 and removed `iam:GetAccountPasswordPolicy` and `s3:GetEncryptionConfiguration`,
 which nothing calls. The public database snapshot check added
 `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshots` and
-`rds:DescribeDBClusterSnapshotAttributes`. A role deployed before then needs
-updating; until it is, that check is reported as skipped and the rest run.
+`rds:DescribeDBClusterSnapshotAttributes`, and the encryption check added
+`ec2:GetEbsEncryptionByDefault`. A role deployed before then needs updating;
+until it is, those checks are reported as skipped and the rest run.
 A role generated for Security alone gets only the
 actions above.
