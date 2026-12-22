@@ -672,18 +672,11 @@ def _gaps(doc: Document, result: ScanResult) -> None:
         doc.line("preflight scan --modules cost --save", font=MONO, size=9, indent=12.0)
 
 
-def _method(doc: Document, result: ScanResult) -> None:
-    """The arithmetic, stated rather than implied.
+def method_notes(result: ScanResult) -> tuple[str, ...]:
+    """What every figure does and doesn't account for, as numbered notes.
 
-    The same notes the terminal prints, for the same reason: a number you
-    can't check is a number you shouldn't trust, and the person reading the
-    PDF is further from the scan than the person who ran it.
+    Shared with the Markdown report, which states the same method.
     """
-    _heading(
-        doc,
-        "How these numbers were worked out",
-        "Every figure in this report, and what it does and doesn't account for.",
-    )
     notes = (
         "Every figure is a list price for us-east-1, the cheapest region for "
         f"everything priced here, reviewed {result.prices_reviewed}. In any other "
@@ -706,7 +699,22 @@ def _method(doc: Document, result: ScanResult) -> None:
         from preflight.core.report import ACCEPTED_METHOD_NOTE
 
         notes = (*notes[:-1], ACCEPTED_METHOD_NOTE, notes[-1])
-    for number, note in enumerate(notes, start=1):
+    return notes
+
+
+def _method(doc: Document, result: ScanResult) -> None:
+    """The arithmetic, stated rather than implied.
+
+    The same notes the terminal prints, for the same reason: a number you
+    can't check is a number you shouldn't trust, and the person reading the
+    PDF is further from the scan than the person who ran it.
+    """
+    _heading(
+        doc,
+        "How these numbers were worked out",
+        "Every figure in this report, and what it does and doesn't account for.",
+    )
+    for number, note in enumerate(method_notes(result), start=1):
         doc.hanging(
             f"{number}.",
             note,
