@@ -71,6 +71,7 @@ account, so they're refused: put them in the file.
 |---|---|
 | none | A JSON export per account, and one of the overview |
 | `--pdf` | The same, and a PDF per account |
+| `--markdown` | The same, and a Markdown copy of each account's report |
 | `--terminal` | The same as none, with each account's whole report printed first |
 
 ## The overview

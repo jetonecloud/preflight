@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **The report as Markdown.** `--markdown` on `preflight report`, `scan` and `demo` writes the report as GitHub-flavoured Markdown next to the JSON, for an issue, a pull request, a wiki page or a ticket. See [`docs/reopening.md`](docs/reopening.md#in-an-issue-or-a-ticket).
+  - The same sections as the PDF: the number, the three to do first, an index, every finding with its evidence and arithmetic, what was accepted, what was checked, what the scan couldn't see, and the method.
+  - Written alongside the terminal report or the PDF, never instead of them, and never asked about. `--accounts` writes one per account.
+  - Everything a report quotes is escaped: a resource name can't become a link, an image, HTML or a broken table, and `@name` or `#123` goes into a code span, so pasting a report mentions nobody.
+  - `--redact` covers it, file name included.
 - **Data anyone can take.** Three security checks for what a public bucket check misses. See [`docs/security.md`](docs/security.md#public-snapshots-and-images).
   - `public-snapshots`: EBS snapshots and AMIs shared with every AWS account.
   - `public-database-snapshots`: RDS and Aurora snapshots every AWS account can restore. Sharing with named accounts isn't reported.
