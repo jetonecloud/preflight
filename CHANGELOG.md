@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **The Upgrades Check.** A seventh module, run by default, about what's running on a version AWS has stopped supporting: some of it is charged extra for, some gets upgraded on a day AWS picks, and some can't be changed any more. Three checks. See [`docs/upgrades.md`](docs/upgrades.md).
+  - `databases-past-support`: RDS and Aurora on a MySQL or PostgreSQL major version that's out of standard support, or has 120 days or less left. Extended Support is priced by the vCPU, Multi-AZ standby and third-year doubling included.
+  - `kubernetes-past-support`: EKS clusters paying $0.60 an hour instead of $0.10, or about to.
+  - `functions-on-retired-runtimes`: Lambda functions whose runtime is no longer patched, or whose code and settings can no longer be changed.
+  - Only a surcharge being paid now counts as a saving. One that's coming is in the evidence, with its date and what it will cost. A database or cluster with extended support switched off is reported as the forced upgrade it's going to be.
+  - Anything tagged as not production is left alone until it's costing extra.
+  - The dates for databases and Kubernetes come from AWS during the scan. Lambda's are a table, since AWS only publishes a page; findings say when it was reviewed.
+  - The role gains `rds:DescribeDBMajorEngineVersions`, `eks:ListClusters`, `eks:DescribeCluster`, `eks:DescribeClusterVersions` and `lambda:ListFunctions`. A role deployed earlier needs updating; until then these checks are reported as skipped. `lambda:ListFunctions` returns environment variables too, which Preflight drops unread.
+  - `preflight demo` shows all three: a Kubernetes cluster and a MySQL database paying for extended support, a production PostgreSQL with two months left, and a thumbnailer on Node.js 12 that nobody can deploy to.
 - **Data stored unencrypted.** A tenth security check, `unencrypted-storage`, since AWS can't encrypt a database or a disk in place and an unencrypted snapshot is the only kind that can be made public. See [`docs/security.md`](docs/security.md#data-stored-unencrypted).
   - RDS databases with storage encryption off. An Aurora cluster is one finding, however many instances; a read replica is fixed with its source and not reported apart.
   - Unencrypted EBS volumes, one finding per region with the biggest named. Medium severity where encryption by default is off, low where it's on and they predate it.

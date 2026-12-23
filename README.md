@@ -1,8 +1,8 @@
 # Preflight
 
 Preflight audits your AWS account and tells you what's worth fixing: cost,
-security, reliability, monitoring, deploys, and how much depends on one or
-two people.
+security, reliability, monitoring, deploys, versions AWS has stopped
+supporting, and how much depends on one or two people.
 
 It's read-only and runs on your own machine. Your AWS credentials stay there.
 
@@ -93,6 +93,7 @@ preflight scan --role-arn <arn> --redact        # hide account and resource IDs
 | Reliability | Databases with no backup or standby, services one failure from down, certificates about to expire | [`docs/reliability.md`](docs/reliability.md) |
 | Delivery | Stuck or drifted stacks, `:latest` image tags, instances you couldn't relaunch | [`docs/delivery.md`](docs/delivery.md) |
 | Bus factor | Changes from one or two people, a single admin, resources with no owner | [`docs/bus-factor.md`](docs/bus-factor.md) |
+| Upgrades | Databases and Kubernetes clusters billed for extended support, Lambda functions on retired runtimes | [`docs/upgrades.md`](docs/upgrades.md) |
 
 Cost findings show their arithmetic so you can check each figure. Tag a
 resource `preflight:ignore` to silence it, or

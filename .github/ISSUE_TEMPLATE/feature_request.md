@@ -7,7 +7,7 @@ assignees: ""
 ---
 
 **What problem does this solve?**
-Describe the gap. If this is a new check, which module does it belong to (Cost, Security/IAM, Reliability, Delivery & IaC, Observability, Bus factor)?
+Describe the gap. If this is a new check, which module does it belong to (Cost, Security/IAM, Reliability, Delivery & IaC, Observability, Bus factor, Upgrades)?
 
 **Proposed approach**
 How would this be detected? Which read-only AWS API(s) would it need (`Get*`/`List*`/`Describe*` only)?

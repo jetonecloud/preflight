@@ -4,7 +4,7 @@ Everything you need to build, run and poke at Preflight locally. For the
 rules a change has to follow, see [`CONTRIBUTING.md`](../CONTRIBUTING.md);
 for what the checks actually do, see
 [`cost-check.md`](cost-check.md), [`observability.md`](observability.md),
-[`security.md`](security.md), [`reliability.md`](reliability.md), [`delivery.md`](delivery.md) and [`bus-factor.md`](bus-factor.md); for comparing scans, [`compare.md`](compare.md); for accepting a finding,
+[`security.md`](security.md), [`reliability.md`](reliability.md), [`delivery.md`](delivery.md), [`bus-factor.md`](bus-factor.md) and [`upgrades.md`](upgrades.md); for comparing scans, [`compare.md`](compare.md); for accepting a finding,
 [`accepting.md`](accepting.md).
 
 ## Setup, once
@@ -174,6 +174,7 @@ CI runs the same lint and tests, plus a check that
 | [`src/preflight/modules/reliability/`](../src/preflight/modules/reliability/) | The six reliability checks: `database`, `balancing`, `containers`, `scaling` and `certificates`, plus `common` for deciding what's production |
 | [`src/preflight/modules/delivery/`](../src/preflight/modules/delivery/) | The three delivery checks: `stacks`, `images` and `amis` |
 | [`src/preflight/modules/bus_factor/`](../src/preflight/modules/bus_factor/) | The three bus-factor checks: `changes`, `admins` and `owners` |
+| [`src/preflight/modules/upgrades/`](../src/preflight/modules/upgrades/) | The three upgrades checks: `databases`, `clusters` and `functions`. `runtimes` is the table of Lambda dates — **re-check against AWS before a release** |
 | [`src/preflight/modules/environment.py`](../src/preflight/modules/environment.py) | Deciding from its tags whether something is production, for every module that asks |
 | [`src/preflight/modules/base.py`](../src/preflight/modules/base.py) | What a `Module` and a `Check` are |
 | [`src/preflight/core/pricing.py`](../src/preflight/core/pricing.py) | The price table — **re-check against AWS before a release** |
@@ -200,6 +201,7 @@ CI runs the same lint and tests, plus a check that
 | [`docs/reliability.md`](reliability.md) | The same for the Reliability Check |
 | [`docs/delivery.md`](delivery.md) | The same for the Delivery Check |
 | [`docs/bus-factor.md`](bus-factor.md) | The same for the Bus Factor Check |
+| [`docs/upgrades.md`](upgrades.md) | The same for the Upgrades Check |
 | [`docs/reopening.md`](reopening.md) | Making a report again from a saved scan |
 | [`docs/accounts.md`](accounts.md) | Scanning several accounts in one run |
 | [`docs/release.md`](release.md) | How a tag becomes binaries, a wheel, an image and a formula |
