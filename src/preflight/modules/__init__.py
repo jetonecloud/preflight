@@ -22,6 +22,7 @@ from preflight.modules.delivery import DELIVERY
 from preflight.modules.observability import OBSERVABILITY
 from preflight.modules.reliability import RELIABILITY
 from preflight.modules.security import SECURITY
+from preflight.modules.upgrades import UPGRADES
 
 # Display order for the picker: available modules first, then any declared
 # but not shipped, in the order we expect to ship them.
@@ -32,6 +33,7 @@ REGISTRY: tuple[Module, ...] = (
     RELIABILITY,
     DELIVERY,
     BUS_FACTOR,
+    UPGRADES,
 )
 
 __all__ = [

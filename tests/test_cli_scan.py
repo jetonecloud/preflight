@@ -265,10 +265,10 @@ def test_each_step_gets_its_own_screen(workdir):
 
 
 def test_a_bad_answer_is_asked_again(workdir, cost_template):
-    result = invoke("scan", "--print", input="telemetry\n7\ncost\n\n")
+    result = invoke("scan", "--print", input="telemetry\n8\ncost\n\n")
     assert result.exit_code == 0
     assert "Don't know 'telemetry'" in result.stderr
-    assert "no module 7" in result.stderr
+    assert "no module 8" in result.stderr
     assert result.stdout == cost_template
 
 

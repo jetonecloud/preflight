@@ -29,11 +29,12 @@ from preflight.modules.delivery import DELIVERY
 from preflight.modules.observability import OBSERVABILITY
 from preflight.modules.reliability import RELIABILITY
 from preflight.modules.security import SECURITY
+from preflight.modules.upgrades import UPGRADES
 
 ACCOUNT_ID = "123456789012"
 REGIONS = ("us-east-1", "eu-west-1")
 LOOKBACK_DAYS = 14
-MODULES = (COST, OBSERVABILITY, SECURITY, RELIABILITY, DELIVERY, BUS_FACTOR)
+MODULES = (COST, OBSERVABILITY, SECURITY, RELIABILITY, DELIVERY, BUS_FACTOR, UPGRADES)
 
 IDENTITY = Identity(
     account_id=ACCOUNT_ID,
@@ -294,6 +295,30 @@ class DemoClient:
 
     def _describe_db_instances(self, **_: Any) -> dict[str, Any]:
         return {"DBInstances": list(_DATABASES.get(self.region, []))}
+
+    def _describe_db_major_engine_versions(self, **_: Any) -> dict[str, Any]:
+        """Dated relative to today, like everything else in the sample."""
+        versions = []
+        for engine, major, standard_days_left in _DB_MAJOR_VERSIONS:
+            standard_ends = self._days_ago(-standard_days_left)
+            versions.append(
+                {
+                    "Engine": engine,
+                    "MajorEngineVersion": major,
+                    "SupportedEngineLifecycles": [
+                        {
+                            "LifecycleSupportName": "open-source-rds-standard-support",
+                            "LifecycleSupportEndDate": standard_ends,
+                        },
+                        {
+                            "LifecycleSupportName": "open-source-rds-extended-support",
+                            "LifecycleSupportStartDate": standard_ends + timedelta(days=1),
+                            "LifecycleSupportEndDate": standard_ends + timedelta(days=1095),
+                        },
+                    ],
+                }
+            )
+        return {"DBMajorEngineVersions": versions}
 
     def _describe_db_snapshots(self, **params: Any) -> dict[str, Any]:
         wanted = params.get("SnapshotType")
@@ -1226,6 +1251,7 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
             "DBInstanceStatus": "stopped",
             "DBInstanceClass": "db.t3.large",
             "Engine": "postgres",
+            "EngineVersion": "16.3",
             "AllocatedStorage": 1000,
             "StorageType": "gp2",
             "StorageEncrypted": True,
@@ -1238,6 +1264,7 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
             "DBInstanceStatus": "available",
             "DBInstanceClass": "db.m6g.large",
             "Engine": "postgres",
+            "EngineVersion": "14.12",
             "AllocatedStorage": 500,
             "StorageType": "gp3",
             "MultiAZ": True,
@@ -1254,6 +1281,7 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
             "DBInstanceStatus": "available",
             "DBInstanceClass": "db.t4g.medium",
             "Engine": "postgres",
+            "EngineVersion": "14.12",
             "AllocatedStorage": 500,
             "StorageType": "gp3",
             "MultiAZ": False,
@@ -1273,6 +1301,7 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
             "DBInstanceStatus": "available",
             "DBInstanceClass": "db.t4g.medium",
             "Engine": "mysql",
+            "EngineVersion": "8.0.35",
             "AllocatedStorage": 100,
             "StorageType": "gp3",
             "MultiAZ": False,
@@ -1287,6 +1316,17 @@ _DATABASES: dict[str, list[dict[str, Any]]] = {
         },
     ],
 }
+
+#: (engine, major version, days of standard support left). Production has two
+#: months to upgrade; Ireland's MySQL ran out in the summer and nobody saw
+#: the line on the bill.
+_DB_MAJOR_VERSIONS: tuple[tuple[str, str, float], ...] = (
+    ("mysql", "8.0", -145),
+    ("mysql", "8.4", 950),
+    ("postgres", "14", 68),
+    ("postgres", "16", 800),
+    ("postgres", "17", 1160),
+)
 
 _DB_SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
     "us-east-1": [

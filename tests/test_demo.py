@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 34
+    assert len(result.outcomes) == 35
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -53,7 +53,7 @@ def found_ids(result) -> set[str]:
 
 def test_the_guards_hold_on_the_sample_account():
     """Each of these is in the data precisely so a check can decline it."""
-    ids = found_ids(report())
+    ids = {f.resource.id for f in report().findings if f.module == "cost"}
 
     assert "vol-0a1b2c3d4e5f60003" not in ids, "detached three days ago"
     assert "vol-0f9e8d7c6b5a40002" not in ids, "tagged preflight:ignore"
@@ -105,7 +105,7 @@ def test_the_sample_is_observed_as_well_as_costed():
 
 
 def test_the_observability_guards_hold_on_the_sample_account():
-    ids = found_ids(report())
+    ids = {f.resource.id for f in report().findings if f.module == "observability"}
     assert "prod-alb-5xx" not in ids, "pages someone who's subscribed"
     assert "web-cpu-high" not in ids, "scales the web tier, tells nobody on purpose"
     assert "app-prod-cpu" not in ids, "reported once, under its topic"
@@ -324,3 +324,18 @@ def test_the_sample_encrypts_new_disks_in_one_region_only():
         if finding.check == "unencrypted-storage" and finding.resource.kind == "ec2:ebs-volumes"
     }
     assert found == {"us-east-1": "low", "eu-west-1": "medium"}
+
+
+# --- upgrades -------------------------------------------------------------
+
+
+def upgrades(check):
+    return {f.resource.id: f for f in report().findings if f.check == check}
+
+
+def test_the_sample_pays_extra_for_one_database_and_will_for_another():
+    found = upgrades("databases-past-support")
+    assert set(found) == {"reports-eu", "app-prod"}, "the rehearsal copy is staging"
+    assert found["reports-eu"].monthly_usd == 146.0
+    assert found["app-prod"].estimate is None, "nothing to save until it starts"
+    assert any("$292 a month" in line for line in found["app-prod"].evidence), "with its standby"

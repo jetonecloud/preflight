@@ -30,6 +30,7 @@
         "elasticloadbalancing:DescribeTargetHealth",
         "autoscaling:DescribeAutoScalingGroups",
         "rds:DescribeDBInstances",
+        "rds:DescribeDBMajorEngineVersions",
         "rds:DescribeDBSnapshots",
         "rds:DescribeDBSnapshotAttributes",
         "rds:DescribeDBClusterSnapshots",

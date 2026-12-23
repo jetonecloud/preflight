@@ -93,6 +93,7 @@ def test_reads_what_a_scan_writes(tmp_path):
         "reliability",
         "delivery",
         "bus-factor",
+        "upgrades",
     )
     assert snapshot.checks["unattached-ebs-volumes"] == "ran"
     assert all(key.count("/") >= 3 for key in snapshot.findings)

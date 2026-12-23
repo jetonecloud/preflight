@@ -73,6 +73,7 @@ def test_every_declared_module_is_available():
         "reliability",
         "delivery",
         "bus-factor",
+        "upgrades",
     ]
     assert available_modules() == REGISTRY
 
