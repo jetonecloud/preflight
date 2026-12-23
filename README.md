@@ -70,6 +70,18 @@ preflight history               # every scan: what's open longest, what came bac
 
 See [`docs/compare.md`](docs/compare.md) and [`docs/history.md`](docs/history.md).
 
+For the AWS commands that would fix what it found, ask for a runbook.
+Preflight runs none of them. You do, one at a time, and each says whether it
+can be undone:
+
+```sh
+preflight runbook                   # everything the last scan left open
+preflight runbook 'cost/*'          # only the cost findings
+preflight runbook --severity high   # only the worst
+```
+
+See [`docs/runbook.md`](docs/runbook.md).
+
 Keeping something on purpose? Accept it, with a reason. It stays in the
 report under *Accepted* and out of the totals, until the date you give it:
 

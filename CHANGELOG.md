@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **A runbook for what a scan found.** `preflight runbook` writes down the AWS CLI commands that would fix the open findings, for you to read and run yourself. Preflight still changes nothing: it makes no AWS calls to write one, and its role only reads. See [`docs/runbook.md`](docs/runbook.md).
+  - Commands for 29 of the 37 checks: look first, take a copy where there's one to take, then the change. Each is marked as a look, a change, or something that can't be undone, and each finding says how to take it back. The rest are listed with their advice.
+  - What Preflight can't know, such as which instance type to move to, is left as `'<smaller-type>'`, quoted so it can't run as it is.
+  - Resource names are quoted for the shell and kept from being read as options or files by the AWS CLI. A name with no safe spelling gets no command.
+  - Narrow it to a resource, a check or a pattern, or with `--severity`. `--print` and `--json` write to stdout instead of a file. Redacted scans are refused, and accepted findings are left out.
 - **The history of an account.** `preflight history` reads every scan you've kept and says how it's going: what each one found, fixed and added, what has been open longest, and what was fixed and came back. No AWS calls, no credentials. See [`docs/history.md`](docs/history.md).
   - Keeps the rule `preflight diff` has: a finding is only fixed if a later scan looked for it. A skipped check or a region left out neither closes a finding nor restarts its clock, and the scan's row says how many it didn't look for.
   - A finding the first scan made is "at least" so many days old, since nothing looked before it.
