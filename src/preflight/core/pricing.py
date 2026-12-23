@@ -134,6 +134,84 @@ RDS_STORAGE_FALLBACK = Price(0.100, "GB-month", f"{LIST_PRICE_NOTE}, cheapest RD
 RDS_SNAPSHOT_GB_MONTH = Price(0.095, "GB-month")
 
 
+# --- Extended support -----------------------------------------------------
+# https://aws.amazon.com/rds/postgresql/pricing/ and https://aws.amazon.com/eks/pricing/
+
+#: Reviewed apart from the rest of the table, against AWS's published price list.
+_EXTENDED_NOTE = "us-east-1 list price, reviewed 2026-12"
+
+#: RDS Extended Support, per vCPU-hour, on top of the instance itself.
+RDS_EXTENDED_VCPU_HOUR = Price(0.100, "hour", _EXTENDED_NOTE)
+
+#: The third year costs double.
+RDS_EXTENDED_VCPU_HOUR_YEAR_3 = Price(0.200, "hour", _EXTENDED_NOTE)
+
+#: Except for these, whose third year costs the same as the first two.
+RDS_EXTENDED_FLAT = frozenset({("aurora-mysql", "5.7")})
+
+#: When the third year starts, in days since extended support did.
+RDS_EXTENDED_YEAR_3_DAYS = 731
+
+#: What a cluster on an EKS version in extended support pays on top of the
+#: $0.10 an hour every cluster pays.
+EKS_EXTENDED_CLUSTER_HOUR = Price(0.500, "hour", _EXTENDED_NOTE)
+
+#: vCPUs in the sizes below `large`, where families differ. Nothing is
+#: assumed about a family that isn't here.
+_SMALL_VCPUS: Mapping[str, Mapping[str, int]] = {
+    "t2": {"micro": 1, "small": 1, "medium": 2},
+    "t3": {"micro": 2, "small": 2, "medium": 2},
+    "t4g": {"micro": 2, "small": 2, "medium": 2},
+}
+
+
+def database_vcpus(instance_class: str) -> int | None:
+    """`db.r6g.2xlarge` -> 8. `None` for a class whose size doesn't say.
+
+    Aurora Serverless (`db.serverless`) is one of those: it's billed for the
+    capacity it used, which its class knows nothing about.
+    """
+    parts = instance_class.split(".")
+    if len(parts) != 3 or parts[0] != "db":
+        return None
+    _, family, size = parts
+    if size in ("micro", "small", "medium"):
+        return _SMALL_VCPUS.get(family, {}).get(size)
+    if size == "large":
+        return 2
+    if size == "xlarge":
+        return 4
+    multiple = size.removesuffix("xlarge")
+    return int(multiple) * 4 if multiple != size and multiple.isdigit() else None
+
+
+def rds_extended_monthly(
+    engine: str, major: str, vcpus: int, days_in: float = 0
+) -> tuple[float, str]:
+    """What extended support adds to a database's bill a month.
+
+    `days_in` is how long the version has been in extended support, since
+    the price doubles in the third year.
+    """
+    third_year = days_in >= RDS_EXTENDED_YEAR_3_DAYS and (engine, major) not in RDS_EXTENDED_FLAT
+    price = RDS_EXTENDED_VCPU_HOUR_YEAR_3 if third_year else RDS_EXTENDED_VCPU_HOUR
+    basis = (
+        f"{vcpus:,} vCPU{'' if vcpus == 1 else 's'} at ${price.amount:.2f}/vCPU-hour x "
+        f"{HOURS_PER_MONTH} hours ({price.note})."
+    )
+    return price.monthly(vcpus), basis
+
+
+def eks_extended_monthly() -> tuple[float, str]:
+    """What extended support adds to an EKS cluster's bill a month."""
+    price = EKS_EXTENDED_CLUSTER_HOUR
+    basis = (
+        f"The ${price.amount:.2f}/hour extended support surcharge x {HOURS_PER_MONTH} hours "
+        f"({price.note})."
+    )
+    return price.monthly(), basis
+
+
 # --- EC2 on-demand --------------------------------------------------------
 
 #: Linux/shared-tenancy on-demand rates for the types small teams actually

@@ -12,6 +12,7 @@ import json
 import pytest
 from botocore.exceptions import ClientError
 
+from preflight.core import pricing
 from preflight.core.findings import HOURS_PER_MONTH
 from preflight.core.pricing import (
     EBS_FALLBACK,
@@ -187,3 +188,44 @@ def test_a_malformed_payload_is_not_a_price():
 
 def test_hours_per_month_is_the_aws_average():
     assert HOURS_PER_MONTH == 730
+
+
+# --- extended support -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("instance_class", "vcpus"),
+    [
+        ("db.t2.small", 1),
+        ("db.t4g.medium", 2),
+        ("db.m6g.large", 2),
+        ("db.r6g.xlarge", 4),
+        ("db.r6g.2xlarge", 8),
+        ("db.r5.24xlarge", 96),
+        ("db.serverless", None),
+        ("db.m3.medium", None),
+        ("db.r5.metal", None),
+        ("", None),
+    ],
+)
+def test_vcpus_come_from_the_class_or_not_at_all(instance_class, vcpus):
+    assert pricing.database_vcpus(instance_class) == vcpus
+
+
+def test_extended_support_doubles_in_its_third_year():
+    first, basis = pricing.rds_extended_monthly("postgres", "13", 4, days_in=100)
+    third, _ = pricing.rds_extended_monthly("postgres", "13", 4, days_in=800)
+    assert first == pytest.approx(4 * 0.10 * 730)
+    assert third == pytest.approx(first * 2)
+    assert "4 vCPUs at $0.10/vCPU-hour x 730 hours" in basis
+
+
+def test_aurora_mysql_2_does_not_double():
+    monthly, _ = pricing.rds_extended_monthly("aurora-mysql", "5.7", 2, days_in=800)
+    assert monthly == pytest.approx(2 * 0.10 * 730)
+
+
+def test_the_eks_surcharge_leaves_out_what_every_cluster_pays():
+    monthly, basis = pricing.eks_extended_monthly()
+    assert monthly == pytest.approx(365)
+    assert "$0.50/hour" in basis
