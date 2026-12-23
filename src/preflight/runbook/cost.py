@@ -40,7 +40,8 @@ def unattached_volume(finding: Finding) -> Recipe:
                 Command(
                     "ec2",
                     "snapshot_completed",
-                    {"Filters": [{"Name": "volume-id", "Values": [volume]}]},
+                    # By ID: an older snapshot of the same volume has finished too.
+                    {"SnapshotIds": [Fill("snapshot-id")]},
                     region,
                     wait=True,
                 ),

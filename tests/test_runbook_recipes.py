@@ -7,6 +7,7 @@ those parameters, of those types, with none missing.
 
 from __future__ import annotations
 
+import re
 import shlex
 from functools import cache
 
@@ -37,6 +38,7 @@ def finding(check, kind, identifier, title="Something", *, arn=None, name=None, 
 
 ALB = f"arn:aws:elasticloadbalancing:us-east-1:{ACCOUNT}:loadbalancer/app/web/50dc6c495c0c9188"
 
+RDS = f"arn:aws:rds:us-east-1:{ACCOUNT}"
 TOPIC = f"arn:aws:sns:us-east-1:{ACCOUNT}:ops"
 TRAIL = f"arn:aws:cloudtrail:us-east-1:{ACCOUNT}:trail/audit"
 
@@ -82,6 +84,30 @@ CASES = {
     "default-encryption": finding("unencrypted-storage", "ec2:ebs-volumes", "us-east-1"),
     "stopped-trail": finding("trail-coverage", "cloudtrail:trail", "audit", arn=TRAIL),
     "uncovered-region": finding("trail-coverage", "cloudtrail:region", "us-east-1"),
+    "no-backups": finding("databases-without-backups", "rds:db", "app"),
+    "no-standby": finding("single-az-databases", "rds:db", "app"),
+    "one-task": finding(
+        "ecs-services-at-risk", "ecs:service", "main/api", advice="Run at least two tasks."
+    ),
+    "group": finding(
+        "autoscaling-groups-that-cant-heal",
+        "autoscaling:group",
+        "api",
+        advice="Resume the suspended processes; set the health check type to ELB, with a grace "
+        "period. Then a failed instance is replaced.",
+    ),
+    "stuck-stack": finding(
+        "cloudformation-stacks-at-risk",
+        "cloudformation:stack",
+        "data",
+        advice="Continue the rollback (skipping the resources that block it), then redeploy.",
+    ),
+    "old-database": finding("databases-past-support", "rds:db", "app", arn=f"{RDS}:db:app"),
+    "old-aurora": finding(
+        "databases-past-support", "rds:cluster", "orders", arn=f"{RDS}:cluster:orders"
+    ),
+    "old-kubernetes": finding("kubernetes-past-support", "eks:cluster", "main"),
+    "old-function": finding("functions-on-retired-runtimes", "lambda:function", "mailer"),
 }
 
 #: Findings those checks make that no command would settle.
@@ -105,7 +131,27 @@ BY_HAND = {
     "unencrypted-database": finding("unencrypted-storage", "rds:db", "app"),
     "no-trail": finding("trail-coverage", "cloudtrail:account", ACCOUNT),
     "root": finding("root-user-unguarded", "iam:root-user", "root"),
+    "cluster-of-one": finding("single-az-databases", "rds:cluster", "orders"),
+    "service-that-wont-start": finding(
+        "ecs-services-at-risk", "ecs:service", "main/api", advice="Look at the service's events."
+    ),
+    "group-in-one-zone": finding(
+        "autoscaling-groups-that-cant-heal",
+        "autoscaling:group",
+        "api",
+        advice="Add subnets in at least one more Availability Zone.",
+    ),
+    "drifted-stack": finding(
+        "cloudformation-stacks-at-risk",
+        "cloudformation:stack",
+        "network",
+        advice="Fold the changes into the template.",
+    ),
 }
+
+
+#: Parameters the CLI had to rename, back to what the API calls them.
+RENAMED = {"kubernetes-version": "version", "notification-endpoint": "Endpoint"}
 
 
 @cache
@@ -127,7 +173,9 @@ def check_against_the_api(command: Command) -> None:
     if shape is None:
         assert not command.params, command
         return
-    report = ParamValidator().validate(dict(command.params), shape)
+    params = dict(command.params)
+    params |= {RENAMED[name]: value for name, value in command.extra.items() if name in RENAMED}
+    report = ParamValidator().validate(params, shape)
     assert not report.has_errors(), f"{command}\n{report.generate_report()}"
 
 
@@ -151,7 +199,8 @@ def test_every_recipe_is_told_properly(case):
     assert any(step.effect is not Effect.LOOK for step in recipe.steps), "or it's no recipe"
     assert recipe.undo
     for step in recipe.steps:
-        assert case.resource.id not in step.why, "names belong in the command, where they're quoted"
+        named = re.search(rf"\b{re.escape(case.resource.id)}\b", step.why)
+        assert not named, "names belong in the command, where they're quoted"
         assert step.why[0].isupper() and step.why.endswith(".")
         if case.resource.region != "global":
             assert step.command.region, f"{step.command.operation} would use the default region"
@@ -229,3 +278,40 @@ def test_someone_is_let_in_before_everyone_is_shut_out():
 def test_expiring_logs_is_said_to_be_permanent():
     """It reads like a setting, and it deletes everything older."""
     assert recipe_for(CASES["logs"]).permanent
+
+
+def test_a_group_gets_the_steps_for_each_problem_it_has():
+    both = CASES["group"]
+    one = finding(both.check, both.resource.kind, "api", advice="Resume the suspended processes.")
+    assert len(recipe_for(both).steps) == 4
+    assert [s.command.operation for s in recipe_for(one).steps][1:] == ["ResumeProcesses"]
+
+
+def test_a_deployment_name_fits_however_long_the_database_is_called():
+    name = "a" * 63
+    found = finding("databases-past-support", "rds:db", name, arn=f"{RDS}:db:{name}")
+    (deployment,) = [
+        step.command.params["BlueGreenDeploymentName"]
+        for step in recipe_for(found).steps
+        if "BlueGreenDeploymentName" in step.command.params
+    ]
+    assert len(deployment) <= 60
+
+
+def test_a_functions_environment_isnt_printed():
+    (asked,) = [
+        step.command
+        for step in recipe_for(CASES["old-function"]).steps
+        if step.command.operation == "GetFunctionConfiguration"
+    ]
+    assert asked.query and "Environment" not in asked.query
+
+
+def test_the_sample_account_has_the_commands_it_should():
+    """The advice is matched by its words, so rewording a check has to fail here."""
+    found = {f.resource.id: f for f in demo.build().findings if recipe_for(f)}
+    for resource in ("batch-workers", "api-asg", "data-pipeline", "staging-alb-latency"):
+        assert resource in found, resource
+    checks = {(f.check, f.resource.id) for f in found.values()}
+    single = [f for f in demo.build().findings if f.check == "ecs-services-at-risk"]
+    assert {f.resource.id for f in single if recipe_for(f)} == {"main/checkout-worker"}, checks
