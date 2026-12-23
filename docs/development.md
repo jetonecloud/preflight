@@ -4,7 +4,7 @@ Everything you need to build, run and poke at Preflight locally. For the
 rules a change has to follow, see [`CONTRIBUTING.md`](../CONTRIBUTING.md);
 for what the checks actually do, see
 [`cost-check.md`](cost-check.md), [`observability.md`](observability.md),
-[`security.md`](security.md), [`reliability.md`](reliability.md), [`delivery.md`](delivery.md), [`bus-factor.md`](bus-factor.md) and [`upgrades.md`](upgrades.md); for comparing scans, [`compare.md`](compare.md); for accepting a finding,
+[`security.md`](security.md), [`reliability.md`](reliability.md), [`delivery.md`](delivery.md), [`bus-factor.md`](bus-factor.md) and [`upgrades.md`](upgrades.md); for comparing scans, [`compare.md`](compare.md) and [`history.md`](history.md); for accepting a finding,
 [`accepting.md`](accepting.md).
 
 ## Setup, once
@@ -183,6 +183,7 @@ CI runs the same lint and tests, plus a check that
 | [`src/preflight/core/report.py`](../src/preflight/core/report.py) | `ScanResult` and the JSON schema |
 | [`src/preflight/core/export.py`](../src/preflight/core/export.py) | Reading an export back into a `ScanResult`, for `preflight report`. A field added to the JSON has to be read here too |
 | [`src/preflight/core/compare.py`](../src/preflight/core/compare.py) | Finding exports in a directory, and matching two scans for `preflight diff` |
+| [`src/preflight/core/history.py`](../src/preflight/core/history.py) | Following each finding through every scan, for `preflight history` |
 | [`src/preflight/core/accounts.py`](../src/preflight/core/accounts.py) | Reading the accounts file for `--accounts` |
 | [`src/preflight/core/overview.py`](../src/preflight/core/overview.py) | Several accounts' scans added up, and the overview's JSON |
 | [`src/preflight/core/accept.py`](../src/preflight/core/accept.py) | The accept file: reading it, applying it to a scan's outcomes, and editing it as text |
@@ -202,6 +203,7 @@ CI runs the same lint and tests, plus a check that
 | [`docs/delivery.md`](delivery.md) | The same for the Delivery Check |
 | [`docs/bus-factor.md`](bus-factor.md) | The same for the Bus Factor Check |
 | [`docs/upgrades.md`](upgrades.md) | The same for the Upgrades Check |
+| [`docs/history.md`](history.md) | Following an account through every scan |
 | [`docs/reopening.md`](reopening.md) | Making a report again from a saved scan |
 | [`docs/accounts.md`](accounts.md) | Scanning several accounts in one run |
 | [`docs/release.md`](release.md) | How a tag becomes binaries, a wheel, an image and a formula |

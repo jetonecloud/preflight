@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **The history of an account.** `preflight history` reads every scan you've kept and says how it's going: what each one found, fixed and added, what has been open longest, and what was fixed and came back. No AWS calls, no credentials. See [`docs/history.md`](docs/history.md).
+  - Keeps the rule `preflight diff` has: a finding is only fixed if a later scan looked for it. A skipped check or a region left out neither closes a finding nor restarts its clock, and the scan's row says how many it didn't look for.
+  - A finding the first scan made is "at least" so many days old, since nothing looked before it.
+  - `--account` follows one of several accounts, `--last` limits how many scans are shown, and `--json` prints every scan and finding on stdout (`schema_version: 1`).
 - **The Upgrades Check.** A seventh module, run by default, about what's running on a version AWS has stopped supporting: some of it is charged extra for, some gets upgraded on a day AWS picks, and some can't be changed any more. Three checks. See [`docs/upgrades.md`](docs/upgrades.md).
   - `databases-past-support`: RDS and Aurora on a MySQL or PostgreSQL major version that's out of standard support, or has 120 days or less left. Extended Support is priced by the vCPU, Multi-AZ standby and third-year doubling included.
   - `kubernetes-past-support`: EKS clusters paying $0.60 an hour instead of $0.10, or about to.

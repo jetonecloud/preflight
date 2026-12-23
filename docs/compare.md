@@ -4,7 +4,8 @@ A report tells you what's wrong today. The second scan is the one that tells
 you whether the work you did made a difference. `preflight diff` reads two
 JSON exports a scan already wrote and says what happened in between.
 
-It makes no AWS calls and needs no credentials: it reads two files.
+It makes no AWS calls and needs no credentials: it reads two files. For more
+than two scans, see [`preflight history`](history.md).
 
 ```sh
 preflight diff                                      # the last two scans in this directory

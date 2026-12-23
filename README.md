@@ -65,7 +65,10 @@ After fixing things, scan again and compare:
 ```sh
 preflight diff                  # the last two scans
 preflight diff --fail-on-new    # exit 1 if anything new turned up, for CI
+preflight history               # every scan: what's open longest, what came back
 ```
+
+See [`docs/compare.md`](docs/compare.md) and [`docs/history.md`](docs/history.md).
 
 Keeping something on purpose? Accept it, with a reason. It stays in the
 report under *Accepted* and out of the totals, until the date you give it:

@@ -119,6 +119,7 @@ works on it. Say which account you mean, by name or ID:
 
 ```sh
 preflight diff --account production
+preflight history --account production
 ```
 
 ## Sharing it
