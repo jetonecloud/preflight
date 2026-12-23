@@ -1289,6 +1289,31 @@ def print_markdown_written(path: str) -> None:
     )
 
 
+def print_runbook(runbook: Any, *, source: str, path: str | None) -> None:
+    """What went into a runbook, and what to know before opening it."""
+    from preflight.core.report import plural
+
+    when = runbook.result.finished_at.strftime("%Y-%m-%d %H:%M UTC")
+    print_hint(f"From {source}, scanned {when}.")
+    if runbook.result.demo:
+        print_caution("Sample data.", "The commands are real, and the account isn't.")
+    if path is None:
+        console.print(_indented("Nothing open to write commands for.\n"))
+        return
+    ready, permanent, by_hand = len(runbook.entries), runbook.permanent, len(runbook.by_hand)
+    console.print(
+        _indented(f"[bold]{ready}[/bold] {plural(ready, 'finding')} with commands to run")
+    )
+    if permanent:
+        console.print(
+            _indented(f"[yellow]{permanent}[/yellow] of them with a step that can't be undone")
+        )
+    if by_hand:
+        console.print(_indented(f"[dim]{by_hand} with no command: they need a decision[/dim]"))
+    console.print(_indented(f"\n[dim]Runbook:[/dim] [cyan]{escape(path)}[/cyan]\n"))
+    print_hint("Preflight has run none of it. Read each command, and run them one at a time.")
+
+
 def print_reopened_footer(path: str | None) -> None:
     """The last line of a report that came from a file, not from an account.
 

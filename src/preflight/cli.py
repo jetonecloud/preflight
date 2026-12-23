@@ -1570,6 +1570,108 @@ def report(
     ui.print_reopened_footer(None if result.redacted else _short(path))
 
 
+@app.command()
+def runbook(
+    which: Annotated[
+        list[str] | None,
+        typer.Argument(
+            metavar="[FINDING]...",
+            help="Only these: a resource, a check, part of a finding's ID, or a pattern like "
+            "'cost/*'. Default: everything open.",
+            show_default=False,
+        ),
+    ] = None,
+    scan_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--scan", help="The scan's JSON export. Default: the newest one here.", dir_okay=False
+        ),
+    ] = None,
+    directory: Annotated[
+        Path | None,
+        typer.Option(
+            "--in", help="Where to look for the newest export when none is named. Default: here."
+        ),
+    ] = None,
+    account: Annotated[
+        str | None,
+        typer.Option(
+            "--account",
+            metavar="NAME",
+            help="Use this account's newest scan: its ID, or its name in the accounts file.",
+            show_default=False,
+        ),
+    ] = None,
+    severity: Annotated[
+        str | None,
+        typer.Option(
+            "--severity", metavar="LEVEL", help="Only findings at least this severe: high, medium."
+        ),
+    ] = None,
+    to_stdout: Annotated[
+        bool, typer.Option("--print", help="Print it on stdout instead of writing a file.")
+    ] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print it on stdout as JSON instead of writing a file.")
+    ] = False,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", help="Directory to write the file into. Default: here."),
+    ] = None,
+) -> None:
+    """Write down the AWS commands that would fix what a scan found.
+
+    Preflight runs none of them, and couldn't: they're for you to read, fill
+    in and run yourself, one at a time. Each says whether it only looks,
+    changes something, or can't be undone, and how to take it back.
+
+    Reads the JSON export a scan wrote. No AWS calls, no credentials.
+    Findings you've accepted are left out.
+    """
+    from preflight.core.compare import CompareError, latest
+    from preflight.core.export import ExportError, load
+    from preflight.core.findings import Severity
+    from preflight.runbook import document
+
+    ui.print_banner()
+    if to_stdout and as_json:
+        _fail("--print and --json ask for different things.", code=2)
+    if out is not None and (to_stdout or as_json):
+        _fail("--out is where to write the file, and --print and --json don't write one.", code=2)
+    if scan_file is not None and (directory is not None or account is not None):
+        _fail(
+            "--in and --account find the export to use, and you've named one.",
+            "Give one or the other.",
+            code=2,
+        )
+    at_least = None
+    if severity is not None:
+        try:
+            at_least = Severity(severity.strip().lower())
+        except ValueError:
+            _fail(f"'{severity}' isn't a severity.", "Use high, medium or low.", code=2)
+    try:
+        path = scan_file or latest(directory or Path.cwd(), account)
+        made = document.build(load(path), which=which or (), at_least=at_least)
+    except (CompareError, ExportError, document.RunbookError) as exc:
+        _fail(str(exc), exc.hint, code=2)
+
+    if as_json:
+        ui.payload.out(made.to_json(), end="", highlight=False)
+        return
+    if to_stdout:
+        ui.payload.out(document.markdown(made), end="", highlight=False)
+        return
+    written = None
+    if made.entries or made.by_hand:
+        target = out or Path.cwd()
+        try:
+            written = _short(document.write(made, target))
+        except OSError as exc:
+            _fail(f"Couldn't write into {target} ({exc.strerror or exc}).")
+    ui.print_runbook(made, source=_short(path), path=written)
+
+
 def _latest_findings(
     directory: Path, account: str | None = None
 ) -> tuple[list[dict[str, Any]], str] | None:
