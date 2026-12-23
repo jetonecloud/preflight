@@ -56,6 +56,9 @@ class Command:
     #: Which part of the answer to show, as JMESPath.
     query: str | None = None
     wait: bool = False
+    #: Options the CLI has and the API doesn't, by their name on the command
+    #: line: `max-items`, or `port` for a security group rule.
+    extra: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def read_only(self) -> bool:
@@ -76,7 +79,7 @@ class Command:
                 for inner in value:
                     visit(inner)
 
-        visit([*self.params.values(), self.region])
+        visit([*self.params.values(), *self.extra.values(), self.region])
         return tuple(found)
 
     def __str__(self) -> str:
@@ -89,6 +92,7 @@ class Command:
         else:
             head.append(xform_name(self.operation, "-"))
         options = [_option(xform_name(name, "-"), value) for name, value in self.params.items()]
+        options += [_option(name, value) for name, value in self.extra.items()]
         if self.region:
             options.append(_option("region", self.region))
         if self.query:

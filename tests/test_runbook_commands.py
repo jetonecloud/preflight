@@ -77,3 +77,9 @@ def test_a_step_cant_be_called_something_it_isnt():
         Step(Effect.LOOK, "Look.", Command("ec2", "DeleteVolume"))
     with pytest.raises(ValueError, match="DescribeVolumes"):
         Step(Effect.CHANGE, "Change.", Command("ec2", "DescribeVolumes"))
+
+
+def test_options_only_the_cli_has_are_quoted_and_filled_in_like_the_rest():
+    command = Command("ec2", "X", {"GroupId": "sg-1"}, extra={"port": Fill("port"), "cidr": "a b"})
+    assert str(command) == "aws ec2 x --group-id sg-1 --port '<port>' --cidr 'a b'"
+    assert command.fills == ("<port>",)
