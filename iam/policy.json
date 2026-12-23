@@ -54,6 +54,7 @@
         "eks:ListClusters",
         "eks:DescribeCluster",
         "eks:DescribeClusterVersions",
+        "lambda:ListFunctions",
         "cloudwatch:GetMetricStatistics",
         "cloudwatch:DescribeAlarms",
         "logs:DescribeLogGroups",

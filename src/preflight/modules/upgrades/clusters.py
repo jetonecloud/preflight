@@ -159,7 +159,7 @@ def _judge(
         title = f"Paying for extended support of {version}"
         evidence = [
             f"Runs {version}. Standard support for it ended on {day(lifecycle.standard_ends)}, "
-            "and the cluster has cost $0.60 an hour instead of $0.10 since."
+            "so the cluster costs $0.60 an hour instead of $0.10."
         ]
         if final is not None and final_left is not None:
             evidence.append(

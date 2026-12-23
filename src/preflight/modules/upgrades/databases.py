@@ -355,7 +355,7 @@ def _surcharge(
     monthly, basis = rds_extended_monthly(
         database.engine, lifecycle.major, vcpus, days_in=-days_until(started, ctx.now)
     )
-    line = "Since then it's been charged for Extended Support, by the vCPU, on top of its price."
+    line = "It's charged for Extended Support, by the vCPU, on top of its price."
     if any(member.get("MultiAZ") for member in database.members) and not database.is_cluster:
         line += " The Multi-AZ standby is charged for too."
     elif len(database.members) > 1:

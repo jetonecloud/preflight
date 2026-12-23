@@ -395,6 +395,20 @@ class DemoClient:
             ]
         }
 
+    # --- Lambda ------------------------------------------------------------
+
+    def _list_functions(self, **_: Any) -> dict[str, Any]:
+        return {
+            "Functions": [
+                {
+                    "FunctionName": name,
+                    "FunctionArn": f"arn:aws:lambda:{self.region}:{ACCOUNT_ID}:function:{name}",
+                    "Runtime": runtime,
+                }
+                for name, runtime in _FUNCTIONS.get(self.region, {}).items()
+            ]
+        }
+
     # --- ECS ---------------------------------------------------------------
 
     def _list_clusters(self, **_: Any) -> dict[str, Any]:
@@ -1361,6 +1375,18 @@ _EKS_CLUSTERS: dict[str, dict[str, dict[str, Any]]] = {
 
 #: (version, days of standard support left).
 _EKS_VERSIONS: tuple[tuple[str, float], ...] = (("1.33", -147), ("1.36", 222), ("1.37", 343))
+
+#: The thumbnailer was written in the first month and hasn't needed touching,
+#: which is lucky, because it can't be. Runtimes are retired on real dates
+#: rather than ones relative to today.
+_FUNCTIONS: dict[str, dict[str, str]] = {
+    "us-east-1": {
+        "api-auth": "nodejs26.x",
+        "billing-webhooks": "python3.8",
+        "thumbnailer": "nodejs12.x",
+        "sam-scratch": "nodejs14.x",
+    },
+}
 
 _DB_SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
     "us-east-1": [

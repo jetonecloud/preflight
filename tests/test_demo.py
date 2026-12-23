@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 36
+    assert len(result.outcomes) == 37
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -345,3 +345,10 @@ def test_the_sample_has_one_kubernetes_cluster_nobody_upgraded():
     (finding,) = upgrades("kubernetes-past-support").values()
     assert finding.resource.id == "ml-training", "ml-serving is up to date"
     assert finding.monthly_usd == 365.0
+
+
+def test_the_sample_has_a_function_that_cant_be_changed():
+    found = upgrades("functions-on-retired-runtimes")
+    assert set(found) == {"billing-webhooks", "thumbnailer"}, "sam-scratch is a sandbox"
+    assert found["thumbnailer"].level.label == "high"
+    assert "Lambda refuses changes" in found["thumbnailer"].evidence[1]
