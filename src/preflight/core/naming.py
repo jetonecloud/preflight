@@ -22,3 +22,6 @@ REPORT_STEM = "preflight-report"
 #: The overview of a scan of several accounts. Not a REPORT_STEM with a
 #: suffix: `preflight diff` looks for reports by that prefix.
 OVERVIEW_STEM = "preflight-accounts"
+
+#: What to run about a scan's findings. Its own stem for the same reason.
+RUNBOOK_STEM = "preflight-runbook"

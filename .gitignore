@@ -41,6 +41,7 @@ dmypy.json
 reports/
 *.preflight.json
 preflight-report-*
+preflight-runbook-*
 
 # AWS / secrets — defense in depth, these must never exist in this repo
 .aws/
