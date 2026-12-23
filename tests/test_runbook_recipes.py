@@ -37,6 +37,9 @@ def finding(check, kind, identifier, title="Something", *, arn=None, name=None, 
 
 ALB = f"arn:aws:elasticloadbalancing:us-east-1:{ACCOUNT}:loadbalancer/app/web/50dc6c495c0c9188"
 
+TOPIC = f"arn:aws:sns:us-east-1:{ACCOUNT}:ops"
+TRAIL = f"arn:aws:cloudtrail:us-east-1:{ACCOUNT}:trail/audit"
+
 #: One of everything there's a recipe for, by a name for the test's ID.
 CASES = {
     "volume": finding("unattached-ebs-volumes", "ec2:volume", "vol-0a1b2c3d4e5f60001"),
@@ -49,12 +52,59 @@ CASES = {
     "snapshot": finding("old-snapshots", "ec2:snapshot", "snap-0123456789abcdef0"),
     "database-snapshot": finding("old-database-snapshots", "rds:snapshot", "before-v2"),
     "oversized": finding("oversized-instances", "ec2:instance", "i-0b5a9c1d2e3f40001"),
+    "silent-topic": finding("alarms-that-notify-nobody", "sns:topic", "ops", arn=TOPIC),
+    "muted-alarm": finding(
+        "alarms-that-notify-nobody",
+        "cloudwatch:alarm",
+        "p99",
+        "Alarm with its actions switched off",
+    ),
+    "unwatched": finding("unwatched-resources", "rds:db", "app"),
+    "logs": finding("log-groups-kept-forever", "logs:log-group", "/aws/lambda/x"),
+    "bucket": finding("public-buckets", "s3:bucket", "app-exports"),
+    "public-disk": finding("public-snapshots", "ec2:snapshot", "snap-0123456789abcdef3"),
+    "public-image": finding("public-snapshots", "ec2:image", "ami-0123456789abcdef0"),
+    "public-db-snapshot": finding("public-database-snapshots", "rds:snapshot", "audit"),
+    "public-cluster-snapshot": finding("public-database-snapshots", "rds:cluster-snapshot", "x"),
+    "public-database": finding("public-databases", "rds:db", "app"),
+    "open-group": finding("open-security-groups", "ec2:security-group", "sg-0db0deb000000db01"),
+    "unused-password": finding(
+        "console-users-without-mfa", "iam:user", "jo", "Unused console password, no MFA"
+    ),
+    "unused-key": finding("stale-access-keys", "iam:access-key", "AKIAEXAMPLEEXAMPLE00", name="ci"),
+    "old-key": finding(
+        "stale-access-keys",
+        "iam:access-key",
+        "AKIAEXAMPLEEXAMPLE00",
+        "Access key not rotated in 400 days",
+        name="ci",
+    ),
+    "default-encryption": finding("unencrypted-storage", "ec2:ebs-volumes", "us-east-1"),
+    "stopped-trail": finding("trail-coverage", "cloudtrail:trail", "audit", arn=TRAIL),
+    "uncovered-region": finding("trail-coverage", "cloudtrail:region", "us-east-1"),
 }
 
 #: Findings those checks make that no command would settle.
 BY_HAND = {
     "ec2-classic-address": finding("unassociated-public-ips", "ec2:elastic-ip", "203.0.113.17"),
     "stopped-aurora": finding("stopped-databases", "rds:instance", "a", "Stopped aurora-mysql"),
+    "missing-topic": finding(
+        "alarms-that-notify-nobody",
+        "sns:topic",
+        "gone",
+        "Alarms sent to a topic that doesn't exist",
+        arn=TOPIC,
+    ),
+    "alarm-with-no-actions": finding(
+        "alarms-that-notify-nobody", "cloudwatch:alarm", "p99", "Alarm that notifies nobody"
+    ),
+    "unwatched-balancer": finding("unwatched-resources", "elb:application", "web", arn=ALB),
+    "someone-without-mfa": finding(
+        "console-users-without-mfa", "iam:user", "sam", "Console user without MFA"
+    ),
+    "unencrypted-database": finding("unencrypted-storage", "rds:db", "app"),
+    "no-trail": finding("trail-coverage", "cloudtrail:account", ACCOUNT),
+    "root": finding("root-user-unguarded", "iam:root-user", "root"),
 }
 
 
@@ -155,3 +205,27 @@ def test_a_hostile_name_stays_a_name_or_gets_no_commands():
     for step in recipe.steps:
         assert name in shlex.split(str(step.command))
     assert recipe_for(finding("idle-load-balancers", "elb:classic", "file:///etc/passwd")) is None
+
+
+def test_a_key_is_switched_off_before_it_is_deleted_and_replaced_only_if_used():
+    def operations(name):
+        return [step.command.operation for step in recipe_for(CASES[name]).steps]
+
+    assert operations("unused-key") == [
+        "GetAccessKeyLastUsed",
+        "UpdateAccessKey",
+        "DeleteAccessKey",
+    ]
+    assert operations("old-key")[1] == "CreateAccessKey", "something still uses that one"
+
+
+def test_someone_is_let_in_before_everyone_is_shut_out():
+    operations = [step.command.operation for step in recipe_for(CASES["open-group"]).steps]
+    assert operations.index("AuthorizeSecurityGroupIngress") < operations.index(
+        "RevokeSecurityGroupIngress"
+    )
+
+
+def test_expiring_logs_is_said_to_be_permanent():
+    """It reads like a setting, and it deletes everything older."""
+    assert recipe_for(CASES["logs"]).permanent

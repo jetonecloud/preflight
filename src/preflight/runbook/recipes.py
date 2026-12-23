@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from preflight.core.findings import Finding
-from preflight.runbook import cost
+from preflight.runbook import access, cost
 from preflight.runbook.commands import UnsafeValue
 from preflight.runbook.steps import Recipe, Recipes
 
-RECIPES: Recipes = {**cost.RECIPES}
+RECIPES: Recipes = {**cost.RECIPES, **access.RECIPES}
 
 
 def recipe_for(finding: Finding) -> Recipe | None:
