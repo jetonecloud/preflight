@@ -375,9 +375,31 @@ class DemoClient:
     def _certificate_arn(self, spec: dict[str, Any]) -> str:
         return f"arn:aws:acm:{self.region}:{ACCOUNT_ID}:certificate/{spec['id']}"
 
+    # --- EKS ---------------------------------------------------------------
+
+    def _describe_cluster(self, **params: Any) -> dict[str, Any]:
+        name = str(params.get("name"))
+        spec = _EKS_CLUSTERS.get(self.region, {})[name]
+        arn = f"arn:aws:eks:{self.region}:{ACCOUNT_ID}:cluster/{name}"
+        return {"cluster": {"name": name, "arn": arn, "status": "ACTIVE", **spec}}
+
+    def _describe_cluster_versions(self, **_: Any) -> dict[str, Any]:
+        return {
+            "clusterVersions": [
+                {
+                    "clusterVersion": version,
+                    "endOfStandardSupportDate": self._days_ago(-days_left),
+                    "endOfExtendedSupportDate": self._days_ago(-days_left - 365),
+                }
+                for version, days_left in _EKS_VERSIONS
+            ]
+        }
+
     # --- ECS ---------------------------------------------------------------
 
     def _list_clusters(self, **_: Any) -> dict[str, Any]:
+        if self.service == "eks":
+            return {"clusters": list(_EKS_CLUSTERS.get(self.region, {}))}
         return {"clusterArns": list(_ECS_SERVICES.get(self.region, {}))}
 
     def _list_services(self, **params: Any) -> dict[str, Any]:
@@ -1327,6 +1349,18 @@ _DB_MAJOR_VERSIONS: tuple[tuple[str, str, float], ...] = (
     ("postgres", "16", 800),
     ("postgres", "17", 1160),
 )
+
+#: The data team's trial of Kubernetes, two years on: one cluster still runs
+#: the model training, and one was made last month and is up to date.
+_EKS_CLUSTERS: dict[str, dict[str, dict[str, Any]]] = {
+    "us-east-1": {
+        "ml-training": {"version": "1.33", "tags": {"Owner": "data"}},
+        "ml-serving": {"version": "1.36", "tags": {"Owner": "data", "Environment": "staging"}},
+    },
+}
+
+#: (version, days of standard support left).
+_EKS_VERSIONS: tuple[tuple[str, float], ...] = (("1.33", -147), ("1.36", 222), ("1.37", 343))
 
 _DB_SNAPSHOTS: dict[str, list[dict[str, Any]]] = {
     "us-east-1": [

@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 35
+    assert len(result.outcomes) == 36
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -339,3 +339,9 @@ def test_the_sample_pays_extra_for_one_database_and_will_for_another():
     assert found["reports-eu"].monthly_usd == 146.0
     assert found["app-prod"].estimate is None, "nothing to save until it starts"
     assert any("$292 a month" in line for line in found["app-prod"].evidence), "with its standby"
+
+
+def test_the_sample_has_one_kubernetes_cluster_nobody_upgraded():
+    (finding,) = upgrades("kubernetes-past-support").values()
+    assert finding.resource.id == "ml-training", "ml-serving is up to date"
+    assert finding.monthly_usd == 365.0

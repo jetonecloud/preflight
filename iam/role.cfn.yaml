@@ -81,6 +81,9 @@ Resources:
               - ecs:ListClusters
               - ecs:ListServices
               - ecr:DescribeRepositories
+              - eks:ListClusters
+              - eks:DescribeCluster
+              - eks:DescribeClusterVersions
               - cloudwatch:GetMetricStatistics
               - cloudwatch:DescribeAlarms
               - logs:DescribeLogGroups
