@@ -1411,6 +1411,51 @@ def diff(
 
 
 @app.command()
+def history(
+    directory: Annotated[
+        Path | None,
+        typer.Option("--in", help="Where the scans' JSON exports are. Default: here."),
+    ] = None,
+    account: Annotated[
+        str | None,
+        typer.Option(
+            "--account",
+            metavar="NAME",
+            help="Follow this account: its ID, or its name in the accounts file. "
+            "Default: the last one scanned.",
+            show_default=False,
+        ),
+    ] = None,
+    last: Annotated[
+        int,
+        typer.Option("--last", min=1, help="How many scans to show. Every scan is counted."),
+    ] = 12,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Also print every scan and finding as JSON on stdout."),
+    ] = False,
+) -> None:
+    """Follow one account through every scan you've kept.
+
+    Reads the JSON exports in a directory. No AWS calls, no credentials.
+    Shows what each scan found, fixed and added, what was fixed and came
+    back, and what has been open longest. A scan that didn't look for a
+    finding - a skipped check, a region left out - never counts as fixing it.
+    """
+    from preflight.core.compare import CompareError
+    from preflight.core.history import load
+
+    ui.print_banner()
+    try:
+        found = load(directory or Path.cwd(), account)
+    except CompareError as exc:
+        _fail(str(exc), exc.hint, code=2)
+    ui.print_history(found, last=last)
+    if as_json:
+        ui.payload.out(found.to_json(), end="", highlight=False)
+
+
+@app.command()
 def report(
     export: Annotated[
         Path | None,

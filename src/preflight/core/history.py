@@ -33,6 +33,8 @@ from preflight.core.compare import (
 #: the scan export: added fields don't bump it, renamed or removed ones do.
 HISTORY_SCHEMA_VERSION = 1
 
+SEVERITIES = ("high", "medium", "low")
+
 OPEN = "open"
 ACCEPTED = "accepted"
 FIXED = "fixed"
@@ -185,8 +187,20 @@ def build(snapshots: Sequence[Snapshot]) -> History:
         key for snapshot in ordered for key in (*snapshot.findings, *snapshot.accepted)
     )
     tracks = [_follow(key, points) for key in ids]
-    tracks.sort(key=lambda track: (track.since, -(monthly(track.item) or 0.0), track.id))
+    tracks.sort(key=_longest_first)
     return History(points=points, tracks=tuple(tracks))
+
+
+def _longest_first(track: Track) -> tuple[Any, ...]:
+    """Earliest start first, then the most serious.
+
+    Everything the first scan found starts on the same day, so what breaks
+    the tie decides most of the list. Severity does, before money: a forgotten
+    IP address costs something, and an open port usually doesn't.
+    """
+    severity = str(track.item.get("severity"))
+    rank = SEVERITIES.index(severity) if severity in SEVERITIES else len(SEVERITIES)
+    return (track.since, rank, -(monthly(track.item) or 0.0), track.id)
 
 
 def _follow(key: str, points: Sequence[Point]) -> Track:

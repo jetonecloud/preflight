@@ -108,6 +108,12 @@ def test_accepting_keeps_the_clock_and_isnt_a_fix():
     assert set_aside.open == ()
 
 
+def test_the_same_age_is_ordered_by_severity_then_money():
+    port = item(resource="sg-1", monthly=None, severity="high")
+    result = follow(scan(0, B, A, port), scan(1, B, A, port))
+    assert [entry.id for entry in result.open] == [port["id"], A["id"], B["id"]]
+
+
 def test_scans_are_put_in_order():
     forwards, backwards = follow(scan(0, A), scan(1, B)), follow(scan(1, B), scan(0, A))
     assert forwards.to_dict() == backwards.to_dict()

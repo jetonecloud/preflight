@@ -1447,6 +1447,132 @@ def print_comparison(comparison: Any) -> None:
         console.print()
 
 
+# --- every scan of an account -------------------------------------------------
+
+#: How many open findings the history lists, longest open first.
+HISTORY_LISTED = 10
+
+
+def print_history(history: Any, *, last: int) -> None:
+    """How an account has gone over every scan of it, and what hasn't moved."""
+    from preflight.core.report import money, plural
+
+    latest, points = history.latest, history.points
+    name = f"{latest.account_name} ({latest.account_id})" if latest.account_name else None
+    days = (latest.finished_at - points[0].snapshot.finished_at).days
+    over = f"over {days:,} {plural(days, 'day')}" if days else "on one day"
+    console.print(_indented(f"[dim]Account[/dim] [cyan]{escape(name or latest.account_id)}[/cyan]"))
+    console.print(_indented(f"[dim]{len(points)} scans {over}, to {latest.label}[/dim]"))
+    console.print()
+    if any(point.snapshot.demo for point in points):
+        print_caution("Sample data.", "At least one of these came from preflight demo.")
+
+    if history.priced:
+        console.print(
+            Panel(
+                Text.assemble(
+                    (f"{money(history.fixed_monthly)}/month fixed", "bold green"),
+                    (
+                        f"  -  {money(points[0].monthly)}/month open at the first scan, "
+                        f"{money(points[-1].monthly)}/month now",
+                        "dim",
+                    ),
+                ),
+                title="So far",
+                title_align="left",
+                box=BOX,
+                border_style="green",
+                padding=(0, 2),
+                expand=False,
+            )
+        )
+        console.print()
+
+    _print_points(history, last)
+
+    if history.came_back:
+        print_heading("Came back", "fixed once already, and open again")
+        for track in history.came_back:
+            fixed = track.fixed_at[-1].strftime("%Y-%m-%d")
+            _print_items(
+                "[red]![/red]",
+                [track.item],
+                f"gone on {fixed}, back since {track.since:%Y-%m-%d}",
+            )
+    if history.open:
+        listed = history.open[:HISTORY_LISTED]
+        print_heading("Open longest", "in the latest scan")
+        for track in listed:
+            least = "at least " if track.at_least else ""
+            _print_items(
+                "[yellow]-[/yellow]",
+                [track.item],
+                f"{least}{track.days:,} {plural(track.days, 'day')}",
+            )
+        if len(history.open) > len(listed):
+            print_hint(f"And {len(history.open) - len(listed)} more. --json lists every one.")
+            console.print()
+    else:
+        console.print(_indented("[bold]Nothing is open in the latest scan.[/bold]"))
+        console.print()
+
+    unverified = len(history.having("unverified"))
+    if unverified:
+        print_hint(
+            f"{unverified} {plural(unverified, 'finding')} the latest scan didn't look for "
+            f"{'is' if unverified == 1 else 'are'} counted as neither open nor fixed."
+        )
+        console.print()
+
+
+def _print_points(history: Any, last: int) -> None:
+    """A row per scan. Columns that would be all zeroes are left out."""
+    from preflight.core.report import money, plural
+
+    shown = history.points[-last:]
+    optional = [
+        (heading, attribute)
+        for heading, attribute in (("Not looked for", "unseen"), ("First looked for", "first_seen"))
+        if any(getattr(point, attribute) for point in shown)
+    ]
+    table = Table(box=BOX, header_style="dim", border_style="dim")
+    table.add_column("Scan", no_wrap=True)
+    for heading in ("Open", "High", *(["A month"] if history.priced else []), "Fixed", "New"):
+        table.add_column(heading, justify="right")
+    for heading, _ in optional:
+        table.add_column(heading, justify="right")
+
+    def count(number: int, style: str) -> Text:
+        return Text(str(number), style=style if number else "dim")
+
+    for point in shown:
+        first = point is history.points[0]
+        # The first scan has nothing before it to have fixed or added to.
+        moved = (
+            [Text("-", style="dim")] * 2
+            if first
+            else [count(point.fixed, "green"), count(point.new, "red")]
+        )
+        table.add_row(
+            f"{point.snapshot.finished_at:%Y-%m-%d}",
+            count(len(point.snapshot.findings), "bold"),
+            count(point.high, "red"),
+            *([Text(money(point.monthly))] if history.priced else []),
+            *moved,
+            *(count(getattr(point, attribute), "yellow") for _, attribute in optional),
+        )
+    console.print(Padding(table, (0, 0, 0, 2), expand=False))
+    earlier = len(history.points) - len(shown)
+    if earlier:
+        print_hint(f"{earlier} earlier {plural(earlier, 'scan')} not shown, but counted.")
+    if any(attribute == "unseen" for _, attribute in optional):
+        print_hint(
+            "Not looked for: open before, and that scan skipped the check or left out the "
+            "region, so its totals are short of them."
+        )
+    console.print()
+
+
 # --- accepting findings -------------------------------------------------------
 #
 # `preflight accept` edits a file rather than reading an account, so like
