@@ -54,6 +54,10 @@ def stopped_databases(ctx: ScanContext) -> Iterator[Finding]:
                 continue
 
             monthly, basis = rds_storage_monthly(storage_type, size)
+            multi_az = bool(database.get("MultiAZ"))
+            if multi_az:
+                monthly *= 2
+                basis += " Doubled for Multi-AZ, which charges the storage twice over."
             engine = str(database.get("Engine") or "database")
 
             evidence = [
@@ -64,7 +68,7 @@ def stopped_databases(ctx: ScanContext) -> Iterator[Finding]:
                 "AWS restarts a stopped RDS instance automatically after 7 days, "
                 "so the compute charge comes back on its own.",
             ]
-            if database.get("MultiAZ"):
+            if multi_az:
                 evidence.append("Multi-AZ, so the storage is charged twice over.")
 
             yield Finding(
