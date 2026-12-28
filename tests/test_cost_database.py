@@ -68,6 +68,8 @@ def test_multi_az_storage_is_called_out():
         STOPPED_DATABASES, {"describe_db_instances": {"DBInstances": [database(MultiAZ=True)]}}
     )
     assert any("twice" in line for line in found[0].evidence)
+    assert round(found[0].monthly_usd, 2) == 23.0  # 100 GB gp2, charged twice for Multi-AZ
+    assert "Multi-AZ" in found[0].estimate.basis
 
 
 def test_the_ignore_tag_works_on_rds_tag_lists():
