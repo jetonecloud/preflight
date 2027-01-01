@@ -10,6 +10,7 @@ about it.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 from preflight.core.findings import (
     Confidence,
@@ -19,7 +20,9 @@ from preflight.core.findings import (
     Severity,
     at_least,
 )
+from preflight.core.metrics import HOUR, MetricRequest, window_periods
 from preflight.core.pricing import (
+    HOURS_PER_MONTH,
     RDS_SNAPSHOT_GB_MONTH,
     SNAPSHOT_FILL_RATIO,
     rds_storage_monthly,
@@ -33,6 +36,10 @@ MODULE = "cost"
 #: while. Six months is long enough that "we might need to roll back" has
 #: stopped being true.
 OLD_MANUAL_SNAPSHOT_DAYS = 180
+
+#: How much of the window has to have datapoints before no connections means
+#: nobody connected. A database that was stopped for most of it isn't idle.
+MIN_METRIC_COVERAGE = 0.5
 
 
 def stopped_databases(ctx: ScanContext) -> Iterator[Finding]:
@@ -95,6 +102,145 @@ def stopped_databases(ctx: ScanContext) -> Iterator[Finding]:
                 # restart is the part that surprises people, not the storage.
                 severity=at_least(Severity.MEDIUM, monthly),
             )
+
+
+def idle_databases(ctx: ScanContext) -> Iterator[Finding]:
+    """Running databases that nobody connected to, not once, all window.
+
+    The bar is none at all rather than few. A connection is how a database is
+    used, so a single one may be the monthly report it's kept for, and RDS
+    doesn't count its own.
+    """
+    for region in ctx.regions:
+        databases = [
+            database
+            for database in ctx.collect("rds:DescribeDBInstances", "DBInstances", region=region)
+            if _could_be_idle(ctx, database)
+        ]
+        ctx.looked_at(len(databases))
+        if not databases:
+            continue
+
+        period = window_periods(ctx.lookback_days)
+        series = ctx.metrics(
+            region,
+            [
+                MetricRequest(
+                    key=str(database["DBInstanceIdentifier"]),
+                    namespace="AWS/RDS",
+                    metric="DatabaseConnections",
+                    dimensions={"DBInstanceIdentifier": str(database["DBInstanceIdentifier"])},
+                    statistics=("Maximum",),
+                    period=period,
+                )
+                for database in databases
+            ],
+        )
+        expected = ctx.lookback_days * (24 if period == HOUR else 1)
+
+        for database in databases:
+            connections = series.get(str(database["DBInstanceIdentifier"]))
+            if connections is None or connections.count < expected * MIN_METRIC_COVERAGE:
+                continue
+            if connections.maximum() != 0:
+                continue
+            yield _idle_finding(ctx, region, database)
+
+
+def _could_be_idle(ctx: ScanContext, database: dict[str, Any]) -> bool:
+    """Whether having no connections would mean anything.
+
+    A replica, and the source of one, can be doing its job with nobody
+    connected to it. So can an instance in a cluster, which may be the one
+    that takes over.
+    """
+    if database.get("DBInstanceStatus") != "available":
+        return False
+    if (
+        database.get("DBClusterIdentifier")
+        or database.get("ReadReplicaSourceDBInstanceIdentifier")
+        or database.get("ReadReplicaDBInstanceIdentifiers")
+        or database.get("ReadReplicaDBClusterIdentifiers")
+    ):
+        return False
+    if ignored(tags_to_dict(database.get("TagList"))):
+        return False
+    age = ctx.days_since(database.get("InstanceCreateTime"))
+    return age is None or age >= ctx.lookback_days
+
+
+def _idle_finding(ctx: ScanContext, region: str, database: dict[str, Any]) -> Finding:
+    identifier = str(database["DBInstanceIdentifier"])
+    tags = tags_to_dict(database.get("TagList"))
+    engine = str(database.get("Engine") or "database")
+    instance_class = str(database.get("DBInstanceClass") or "")
+    multi_az = bool(database.get("MultiAZ"))
+    evidence = [
+        f"Nobody connected to it in the last {ctx.lookback_days} days: the most connections "
+        "open at once was 0.",
+        f"It's running, as a {instance_class} {engine} instance"
+        + (" with a standby." if multi_az else "."),
+    ]
+    monthly, basis = _running_cost(ctx, region, database)
+    if monthly is None:
+        evidence.append(
+            f"Preflight has no price for {instance_class} running {engine}, so the figure is "
+            "for its storage alone. The instance costs more than that."
+        )
+        monthly, basis = _storage_cost(database)
+    return Finding(
+        check="idle-databases",
+        module=MODULE,
+        title=f"Running {engine} database nobody connects to",
+        resource=Resource(
+            id=identifier,
+            kind="rds:instance",
+            region=region,
+            name=name_of(tags),
+            arn=str(database.get("DBInstanceArn") or ""),
+            tags=tags,
+        ),
+        evidence=tuple(evidence),
+        recommendation=(
+            "Ask whoever made it, and check for anything that runs monthly or less. Then "
+            "take a final snapshot and delete it: the snapshot can be restored if somebody "
+            "turns out to need it. Stopping it isn't a fix, since AWS starts it again after "
+            "7 days."
+        ),
+        # Something that connects once a quarter looks the same from here.
+        confidence=Confidence.MEDIUM,
+        estimate=Estimate(monthly, basis),
+    )
+
+
+def _running_cost(
+    ctx: ScanContext, region: str, database: dict[str, Any]
+) -> tuple[float | None, str]:
+    """The instance and its storage together, or `None` if it can't be priced."""
+    instance_class = str(database.get("DBInstanceClass") or "")
+    multi_az = bool(database.get("MultiAZ"))
+    priced = ctx.prices.database_hourly(
+        region, instance_class, str(database.get("Engine") or ""), multi_az=multi_az
+    )
+    if priced is None:
+        return None, ""
+    rate, live = priced
+    storage, storage_basis = _storage_cost(database)
+    source = f"live pricing API, {region}" if live else "built-in price table, us-east-1"
+    return rate * HOURS_PER_MONTH + storage, (
+        f"{instance_class}{' Multi-AZ' if multi_az else ''} at ${rate:.3f}/hour x "
+        f"{HOURS_PER_MONTH} hours ({source}, on-demand), plus {storage_basis}"
+    )
+
+
+def _storage_cost(database: dict[str, Any]) -> tuple[float, str]:
+    """What its disks cost a month, twice over with a standby."""
+    monthly, basis = rds_storage_monthly(
+        str(database.get("StorageType") or "gp2"), float(database.get("AllocatedStorage") or 0)
+    )
+    if database.get("MultiAZ"):
+        return monthly * 2, f"{basis} The storage is doubled for Multi-AZ."
+    return monthly, basis
 
 
 def old_database_snapshots(ctx: ScanContext) -> Iterator[Finding]:
@@ -180,6 +326,14 @@ STOPPED_DATABASES = Check(
     looks_for="Databases that are stopped but still charged for storage - and restart themselves.",
     actions=("rds:DescribeDBInstances",),
     run=stopped_databases,
+)
+
+IDLE_DATABASES = Check(
+    key="idle-databases",
+    title="Databases nobody connects to",
+    looks_for="Running databases that haven't had a single connection in the whole window.",
+    actions=("rds:DescribeDBInstances", "cloudwatch:GetMetricStatistics", "pricing:GetProducts"),
+    run=idle_databases,
 )
 
 OLD_DATABASE_SNAPSHOTS = Check(

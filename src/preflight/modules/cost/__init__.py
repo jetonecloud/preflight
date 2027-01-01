@@ -1,6 +1,6 @@
 """Cost Check: what you're paying for that you aren't using.
 
-Ten checks, grouped by what they read rather than by what they find:
+Eleven checks, grouped by what they read rather than by what they find:
 `storage` for EBS, `network` for the things billed by the hour for existing,
 `compute` for EC2 and `database` for RDS.
 
@@ -14,7 +14,11 @@ from __future__ import annotations
 
 from preflight.modules.base import Module, ModuleStatus
 from preflight.modules.cost.compute import LONG_STOPPED_INSTANCES, OVERSIZED_INSTANCES
-from preflight.modules.cost.database import OLD_DATABASE_SNAPSHOTS, STOPPED_DATABASES
+from preflight.modules.cost.database import (
+    IDLE_DATABASES,
+    OLD_DATABASE_SNAPSHOTS,
+    STOPPED_DATABASES,
+)
 from preflight.modules.cost.network import (
     IDLE_LOAD_BALANCERS,
     IDLE_NAT_GATEWAYS,
@@ -32,6 +36,7 @@ CHECKS = (
     IDLE_LOAD_BALANCERS,
     LONG_STOPPED_INSTANCES,
     STOPPED_DATABASES,
+    IDLE_DATABASES,
     OLD_SNAPSHOTS,
     OLD_DATABASE_SNAPSHOTS,
     OVERSIZED_INSTANCES,
@@ -53,7 +58,7 @@ COST = Module(
     key="cost",
     name="Cost Check",
     summary="Unattached volumes and IPs, gp2 volumes, idle NAT gateways and load balancers, "
-    "stopped instances, old snapshots, oversized instances.",
+    "stopped instances, idle databases, old snapshots, oversized instances.",
     status=ModuleStatus.AVAILABLE,
     checks=CHECKS,
     support_actions=SUPPORT_ACTIONS,

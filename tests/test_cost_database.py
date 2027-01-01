@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from conftest import days_ago, denied, findings, run, tags
+import pytest
+from conftest import datapoints, days_ago, denied, findings, run, tags
 
 from preflight.core.findings import Confidence, Severity
 from preflight.modules.cost.database import (
+    IDLE_DATABASES,
     OLD_DATABASE_SNAPSHOTS,
     OLD_MANUAL_SNAPSHOT_DAYS,
     STOPPED_DATABASES,
@@ -129,3 +131,100 @@ def test_snapshots_still_being_taken_are_skipped():
         findings(OLD_DATABASE_SNAPSHOTS, {"describe_db_snapshots": {"DBSnapshots": [creating]}})
         == ()
     )
+
+
+# --- databases nobody connects to -----------------------------------------
+
+
+def watched(*databases, connections=0.0, hours=336):
+    return {
+        "describe_db_instances": {"DBInstances": list(databases)},
+        "get_metric_statistics": datapoints([connections] * hours, "Maximum"),
+    }
+
+
+def running(**extra):
+    return database(status="available", **extra)
+
+
+def test_flags_a_database_nobody_connects_to_and_prices_all_of_it():
+    (found,) = findings(IDLE_DATABASES, watched(running()))
+    assert found.id == "cost/idle-databases/us-east-1/analytics"
+    assert found.confidence is Confidence.MEDIUM
+    # db.t3.large running PostgreSQL, and 100 GB of gp2.
+    assert found.monthly_usd == pytest.approx(0.145 * 730 + 11.5)
+    assert found.level is Severity.HIGH
+    assert "db.t3.large at $0.145/hour x 730 hours (built-in price table" in found.estimate.basis
+    assert "plus 100 GB of RDS gp2 storage at $0.1150/GB-month" in found.estimate.basis
+
+
+def test_a_standby_doubles_the_instance_and_the_storage():
+    (found,) = findings(IDLE_DATABASES, watched(running(MultiAZ=True)))
+    assert found.monthly_usd == pytest.approx(2 * (0.145 * 730 + 11.5))
+    assert "Multi-AZ" in found.estimate.basis
+    assert "with a standby" in found.evidence[1]
+
+
+def test_the_live_price_is_used_and_named():
+    import json
+
+    price = {"unit": "Hrs", "pricePerUnit": {"USD": "0.2000"}}
+    offer = json.dumps({"terms": {"OnDemand": {"a": {"priceDimensions": {"b": price}}}}})
+    responses = {**watched(running()), "get_products": {"PriceList": [offer]}}
+    (found,) = findings(IDLE_DATABASES, responses)
+    assert found.monthly_usd == pytest.approx(0.2 * 730 + 11.5)
+    assert "live pricing API, us-east-1" in found.estimate.basis
+
+
+def test_a_database_with_no_known_price_says_what_the_figure_leaves_out():
+    (found,) = findings(IDLE_DATABASES, watched(running(Engine="sqlserver-se")))
+    assert found.monthly_usd == pytest.approx(11.5)
+    assert any("for its storage alone" in line for line in found.evidence)
+
+
+def test_one_connection_is_enough_to_be_left_alone():
+    responses = watched(running())
+    responses["get_metric_statistics"] = datapoints([0.0] * 335 + [1.0], "Maximum")
+    assert findings(IDLE_DATABASES, responses) == ()
+
+
+def test_no_data_is_not_no_connections():
+    assert findings(IDLE_DATABASES, watched(running(), hours=0)) == ()
+    assert findings(IDLE_DATABASES, watched(running(), hours=100)) == (), "off for most of it"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"status": "stopped"},
+        {"DBClusterIdentifier": "orders"},
+        {"ReadReplicaSourceDBInstanceIdentifier": "app"},
+        {"ReadReplicaDBInstanceIdentifiers": ["analytics-replica"]},
+        {"InstanceCreateTime": days_ago(5)},
+        {"TagList": tags(**{"preflight:ignore": "quarterly close"})},
+    ],
+    ids=["stopped", "in-a-cluster", "a-replica", "replicated", "new", "ignored"],
+)
+def test_databases_whose_silence_means_nothing_are_left_alone(extra):
+    assert findings(IDLE_DATABASES, watched(database(**{"status": "available", **extra}))) == ()
+
+
+def test_a_long_window_is_read_by_the_day():
+    asked = []
+
+    def metric(**params):
+        asked.append(params)
+        return datapoints([0.0] * 60, "Maximum")
+
+    responses = {**watched(running()), "get_metric_statistics": metric}
+    (found,) = findings(IDLE_DATABASES, responses, lookback_days=60)
+    assert asked[0]["Period"] == 86400
+    assert asked[0]["Dimensions"] == [{"Name": "DBInstanceIdentifier", "Value": "analytics"}]
+    assert "last 60 days" in found.evidence[0]
+
+
+def test_idle_databases_without_cloudwatch_is_skipped():
+    responses = {**watched(running()), "get_metric_statistics": denied("GetMetricStatistics")}
+    outcome = run(IDLE_DATABASES, responses)
+    assert outcome.status == "skipped"
+    assert outcome.missing_action == "cloudwatch:GetMetricStatistics"

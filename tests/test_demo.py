@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 38
+    assert len(result.outcomes) == 39
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -64,7 +64,7 @@ def test_the_guards_hold_on_the_sample_account():
     assert "i-0b5a9c1d2e3f40002" not in ids, "busy, and in an autoscaling group"
     assert "snap-0123456789abcdef1" not in ids, "an AMI depends on it"
     assert "snap-0123456789abcdef2" not in ids, "three weeks old"
-    assert "app-prod" not in ids, "a running database"
+    assert "app-prod" not in ids, "a running database, with connections"
     assert "app-prod-recent" not in ids, "a recent manual snapshot, shared with one account"
 
 
@@ -83,6 +83,12 @@ def test_the_api_disks_could_be_gp3_and_the_ones_to_delete_are_not_counted():
     assert "api-1-data" in disks.evidence[0]
     assert "staging-api-data" not in disks.evidence[0], "its instance has been stopped for months"
     assert "jenkins-data" not in disks.evidence[0], "attached to nothing"
+
+
+def test_only_the_rehearsal_database_has_nobody_connecting_to_it():
+    (idle,) = [f for f in report().findings if f.check == "idle-databases"]
+    assert idle.resource.id == "migration-rehearsal"
+    assert round(idle.monthly_usd, 2) == 104.95
 
 
 def test_every_cost_finding_shows_its_arithmetic():

@@ -1588,6 +1588,10 @@ _METRICS: dict[tuple[str, str], dict[str, Any]] = {
     ("NetworkIn", "i-0b5a9c1d2e3f40001"): _days(1_200_000_000.0),
     ("CPUUtilization", "i-0b5a9c1d2e3f40002"): _hours(64.2),
     ("NetworkIn", "i-0b5a9c1d2e3f40002"): _days(40_000_000_000.0),
+    # The migration was rehearsed, and the copy it was rehearsed on left running.
+    ("DatabaseConnections", "migration-rehearsal"): _hours(0.0),
+    ("DatabaseConnections", "app-prod"): _hours(38.0),
+    ("DatabaseConnections", "reports-eu"): _hours(2.0),
     ("RequestCount", "app/prod-alb/9f1c2b3a4d5e6f70"): _days(2_400_000.0),
 }
 
