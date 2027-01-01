@@ -490,3 +490,10 @@ def test_markdown_without_credentials_says_there_is_no_report(workdir):
     assert result.exit_code == 0
     assert "--markdown only applies to a scan" in result.stderr
     assert not list(workdir.glob("*.md"))
+
+
+def test_html_without_credentials_says_there_is_no_report(workdir):
+    result = invoke("scan", "-m", "cost", "--save", "--html")
+    assert result.exit_code == 0
+    assert "--html only applies to a scan" in result.stderr
+    assert not list(workdir.glob("*.html"))

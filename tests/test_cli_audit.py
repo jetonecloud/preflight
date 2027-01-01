@@ -601,3 +601,26 @@ def test_the_demo_writes_markdown_too(workdir):
     assert result.exit_code == 0, result.stderr
     (written,) = files(workdir, ".md")
     assert "> **Sample data.**" in (workdir / written).read_text(encoding="utf-8")
+
+
+def test_a_web_page_is_written_next_to_the_json(workdir, sample_account):
+    result = invoke("scan", "--role-arn", ROLE, "--html", "--yes")
+    assert result.exit_code == 0, result.stderr
+    (written,) = files(workdir, ".html")
+    (export,) = files(workdir, ".json")
+    assert written.removesuffix(".html") == export.removesuffix(".json")
+    assert "Web page, to open in a browser" in result.stderr
+
+
+def test_a_redacted_web_page_names_no_account(workdir, sample_account):
+    assert invoke("scan", "--role-arn", ROLE, "--html", "--redact", "--yes").exit_code == 0
+    (written,) = files(workdir, ".html")
+    assert "123456789012" not in written
+    assert "123456789012" not in (workdir / written).read_text(encoding="utf-8")
+
+
+def test_the_demo_writes_a_web_page_too(workdir):
+    result = invoke("demo", "--terminal", "--no-json", "--html")
+    assert result.exit_code == 0, result.stderr
+    (written,) = files(workdir, ".html")
+    assert "Sample data." in (workdir / written).read_text(encoding="utf-8")

@@ -263,3 +263,14 @@ def test_markdown_for_each_account(workdir, opened):
     written = sorted(workdir.glob("preflight-report-*.md"))
     assert len(written) == 2
     assert all(path.read_text(encoding="utf-8").startswith("# Preflight") for path in written)
+
+
+@pytest.mark.parametrize("flags", [(), ("--no-json",), ("--redact",)])
+def test_a_web_page_for_each_account_and_one_over_them(workdir, opened, flags):
+    assert invoke("--yes", "--html", *flags).exit_code == 0
+    pages = sorted(path.name for path in workdir.glob("preflight-report-*.html"))
+    assert len(pages) == 2
+    (front,) = workdir.glob("preflight-accounts-*.html")
+    text = front.read_text(encoding="utf-8")
+    assert all(f'href="./{name}"' in text for name in pages)
+    assert ("production" in text) == ("--redact" not in flags)

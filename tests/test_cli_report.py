@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from preflight import demo
 from preflight.cli import app
-from preflight.core import markdown, paper
+from preflight.core import markdown, paper, webpage
 from preflight.core import report as report_module
 
 ENV = {"COLUMNS": "200", "TERM": "dumb", "NO_COLOR": "1"}
@@ -221,4 +221,26 @@ def test_redacted_markdown_has_no_account_in_it(workdir, sample):
     text = written.read_text(encoding="utf-8")
     assert "> **Redacted.**" in text
     assert sample.account.id not in text
+    assert sample.account.id not in written.name
+
+
+def test_the_web_page_is_written_alongside_the_report(workdir, sample):
+    path = scanned(sample, workdir)
+    result = invoke(path, "--html", "--markdown", "--out", "shared")
+    assert result.exit_code == 0, result.stderr
+    stem = sample.filename_stem()
+    names = sorted(item.name for item in (workdir / "shared").iterdir())
+    assert names == [f"{stem}.html", f"{stem}.md"]
+    written = workdir / "shared" / f"{stem}.html"
+    assert written.read_text(encoding="utf-8") == webpage.build(sample)
+    assert f"Web page, to open in a browser: ./shared/{stem}.html" in result.stderr
+    assert "How these numbers were worked out" in result.stderr, "the report is still shown"
+
+
+def test_a_redacted_web_page_has_no_account_in_it(workdir, sample):
+    path = scanned(sample, workdir)
+    result = invoke(path, "--html", "--redact")
+    assert result.exit_code == 0, result.stderr
+    (written,) = workdir.glob("*.html")
+    assert sample.account.id not in written.read_text(encoding="utf-8")
     assert sample.account.id not in written.name
