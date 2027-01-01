@@ -229,3 +229,66 @@ def test_the_eks_surcharge_leaves_out_what_every_cluster_pays():
     monthly, basis = pricing.eks_extended_monthly()
     assert monthly == pytest.approx(365)
     assert "$0.50/hour" in basis
+
+
+# --- gp2 as gp3 -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("size", "performance", "saving"),
+    [
+        (100, (3000, 125), 2.0),
+        (170, (3000, 125), 3.4),
+        (200, (3000, 250), -1.0),  # matching its throughput costs more than it saves
+        (900, (3000, 250), 13.0),
+        (2000, (6000, 250), 20.0),
+        (10000, (16000, 250), 130.0),
+    ],
+)
+def test_gp3_is_priced_as_fast_as_the_gp2_it_replaces(size, performance, saving):
+    assert pricing.gp3_performance(size) == performance
+    assert pricing.gp3_saving_monthly(size) == pytest.approx(saving)
+
+
+# --- databases ------------------------------------------------------------
+
+
+def test_a_database_is_priced_by_engine_and_doubled_for_a_standby():
+    book = PriceBook()
+    assert book.database_hourly("us-east-1", "db.m6g.large", "mysql") == (0.152, False)
+    assert book.database_hourly("us-east-1", "db.m6g.large", "postgres") == (0.159, False)
+    rate, live = book.database_hourly("us-east-1", "db.m6g.large", "mariadb", multi_az=True)
+    assert rate == pytest.approx(0.304)
+    assert not live
+
+
+def test_the_api_is_asked_for_the_database_it_is():
+    asked = []
+
+    class Recording(FakePricing):
+        def get_products(self, **params):
+            asked.append(params)
+            return super().get_products(**params)
+
+    client = Recording({"PriceList": [product("0.4000")]})
+    book = PriceBook(lambda: client)
+    for _ in range(2):
+        assert book.database_hourly("eu-west-1", "db.r5.large", "postgres", multi_az=True) == (
+            0.4,
+            True,
+        )
+    (params,) = asked
+    assert params["ServiceCode"] == "AmazonRDS"
+    assert {item["Field"]: item["Value"] for item in params["Filters"]} == {
+        "instanceType": "db.r5.large",
+        "regionCode": "eu-west-1",
+        "databaseEngine": "PostgreSQL",
+        "deploymentOption": "Multi-AZ",
+    }
+    assert not book.used_api, "that's about instance prices, which came from nowhere"
+
+
+def test_a_licensed_or_unknown_database_has_no_price():
+    book = PriceBook()
+    assert book.database_hourly("us-east-1", "db.m5.large", "sqlserver-se") is None
+    assert book.database_hourly("us-east-1", "db.x9.large", "postgres") is None

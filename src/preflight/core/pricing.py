@@ -5,7 +5,7 @@ Two sources, in this order:
 1. **The table below.** Per-unit list prices for the handful of things the
    cost checks care about. Hard-coded on purpose: it needs no permissions, no
    network, and no waiting, and it's auditable in one screen.
-2. **`pricing:GetProducts`.** Only for EC2 on-demand instance rates, where a
+2. **`pricing:GetProducts`.** Only for on-demand instance rates, EC2's and RDS's, where a
    table of every instance type in every region isn't something you'd want to
    read or maintain. There's a small fallback table for the common families,
    and a finding that can't be priced says so rather than guessing.
@@ -75,6 +75,17 @@ EBS_GB_MONTH: Mapping[str, Price] = {
     "standard": Price(0.050, "GB-month"),
 }
 
+#: Reviewed apart from the rest of the table, against AWS's published price list.
+_REVIEWED_2027_01 = "us-east-1 list price, reviewed 2027-01"
+
+#: gp3 comes with this much, whatever its size. More is charged for.
+GP3_IOPS = 3_000
+GP3_THROUGHPUT = 125
+
+#: Each IOPS, and each MiB/s, provisioned past what's included.
+GP3_IOPS_MONTH = Price(0.005, "IOPS-month", _REVIEWED_2027_01)
+GP3_THROUGHPUT_MONTH = Price(0.040, "MiBps-month", _REVIEWED_2027_01)
+
 #: Volume types we don't know: priced as the cheapest one we do, so an
 #: unfamiliar type can never inflate an estimate.
 EBS_FALLBACK = Price(0.015, "GB-month", f"{LIST_PRICE_NOTE}, cheapest EBS tier")
@@ -132,6 +143,52 @@ RDS_STORAGE_FALLBACK = Price(0.100, "GB-month", f"{LIST_PRICE_NOTE}, cheapest RD
 
 #: Manual RDS snapshot storage beyond the free allowance.
 RDS_SNAPSHOT_GB_MONTH = Price(0.095, "GB-month")
+
+
+#: On-demand rates for one instance, by the engines priced alike: what's
+#: used when `pricing:GetProducts` isn't available. PostgreSQL costs a little
+#: more than MySQL and MariaDB in some families and the same in others.
+#: Licensed engines aren't here, since their price depends on the licence.
+RDS_HOURLY_FALLBACK: Mapping[str, tuple[float, float]] = {
+    # class: (mysql and mariadb, postgres)
+    "db.t3.micro": (0.017, 0.018),
+    "db.t3.small": (0.034, 0.036),
+    "db.t3.medium": (0.068, 0.072),
+    "db.t3.large": (0.136, 0.145),
+    "db.t3.xlarge": (0.272, 0.290),
+    "db.t3.2xlarge": (0.544, 0.579),
+    "db.t4g.micro": (0.016, 0.016),
+    "db.t4g.small": (0.032, 0.032),
+    "db.t4g.medium": (0.065, 0.065),
+    "db.t4g.large": (0.129, 0.129),
+    "db.t4g.xlarge": (0.258, 0.258),
+    "db.t4g.2xlarge": (0.517, 0.517),
+    "db.m5.large": (0.171, 0.178),
+    "db.m5.xlarge": (0.342, 0.356),
+    "db.m5.2xlarge": (0.684, 0.712),
+    "db.m6g.large": (0.152, 0.159),
+    "db.m6g.xlarge": (0.304, 0.318),
+    "db.m6g.2xlarge": (0.608, 0.636),
+    "db.m6i.large": (0.171, 0.178),
+    "db.m6i.xlarge": (0.342, 0.356),
+    "db.m7g.large": (0.168, 0.168),
+    "db.m7g.xlarge": (0.337, 0.337),
+    "db.r5.large": (0.240, 0.250),
+    "db.r5.xlarge": (0.480, 0.500),
+    "db.r6g.large": (0.215, 0.225),
+    "db.r6g.xlarge": (0.430, 0.450),
+    "db.r6i.large": (0.240, 0.250),
+    "db.r7g.large": (0.239, 0.239),
+    "db.r7g.xlarge": (0.478, 0.478),
+}
+
+#: RDS's name for an engine, and the price list's. Only the ones whose price
+#: is the whole price.
+RDS_ENGINES: Mapping[str, str] = {
+    "mysql": "MySQL",
+    "mariadb": "MariaDB",
+    "postgres": "PostgreSQL",
+}
 
 
 # --- Extended support -----------------------------------------------------
@@ -320,6 +377,30 @@ def ebs_monthly(volume_type: str, size_gb: float) -> tuple[float, str]:
     return price.monthly(size_gb), price.describe(size_gb, f"GB of {volume_type}")
 
 
+def gp3_performance(size_gb: float) -> tuple[int, int]:
+    """The IOPS and MiB/s a gp3 volume needs to match a gp2 one of this size.
+
+    gp2 gives 3 IOPS a GB, bursting to 3,000, up to 16,000; and up to 128
+    MiB/s at 170 GB or less, 250 above that. The 3 MiB/s between 128 and what
+    gp3 includes isn't worth charging anyone for.
+    """
+    iops = min(max(round(size_gb * 3), GP3_IOPS), 16_000)
+    return iops, 250 if size_gb > 170 else GP3_THROUGHPUT
+
+
+def gp3_saving_monthly(size_gb: float) -> float:
+    """What a gp2 volume would save a month as a gp3 one that's just as fast.
+
+    Negative for some middling sizes, where the extra throughput costs more
+    than the cheaper storage saves.
+    """
+    iops, throughput = gp3_performance(size_gb)
+    extra = GP3_IOPS_MONTH.monthly(iops - GP3_IOPS) + GP3_THROUGHPUT_MONTH.monthly(
+        throughput - GP3_THROUGHPUT
+    )
+    return EBS_GB_MONTH["gp2"].monthly(size_gb) - EBS_GB_MONTH["gp3"].monthly(size_gb) - extra
+
+
 def snapshot_monthly(size_gb: float) -> tuple[float, str]:
     """What a snapshot costs a month, discounted for incremental storage."""
     billed = size_gb * SNAPSHOT_FILL_RATIO
@@ -356,6 +437,7 @@ class PriceBook:
     def __init__(self, client_factory: Any = None) -> None:
         self._client_factory = client_factory
         self._cache: dict[tuple[str, str], float | None] = {}
+        self._databases: dict[tuple[str, str, str, bool], tuple[float, bool] | None] = {}
         self._api_failed = False
         self._api_used = False
         #: Set once if the pricing API was unreachable or not permitted, so
@@ -380,35 +462,73 @@ class PriceBook:
             return price
         return EC2_HOURLY_FALLBACK.get(instance_type)
 
+    def database_hourly(
+        self, region: str, instance_class: str, engine: str, *, multi_az: bool = False
+    ) -> tuple[float, bool] | None:
+        """On-demand rate for an RDS instance, and whether the API gave it.
+
+        `None` for a class nothing can price, and for a licensed engine: SQL
+        Server and Oracle cost what their edition and licence say, which a
+        database's class doesn't.
+        """
+        if engine not in RDS_ENGINES:
+            return None
+        key = (region, instance_class, engine, multi_az)
+        if key not in self._databases:
+            self._databases[key] = self._resolve_database(*key)
+        return self._databases[key]
+
+    def _resolve_database(
+        self, region: str, instance_class: str, engine: str, multi_az: bool
+    ) -> tuple[float, bool] | None:
+        price = self._ask(
+            "AmazonRDS",
+            ("instanceType", instance_class),
+            ("regionCode", region),
+            ("databaseEngine", RDS_ENGINES[engine]),
+            ("deploymentOption", "Multi-AZ" if multi_az else "Single-AZ"),
+        )
+        if price is not None:
+            return price, True
+        known = RDS_HOURLY_FALLBACK.get(instance_class)
+        if known is None:
+            return None
+        return known[engine == "postgres"] * (2 if multi_az else 1), False
+
     def _from_api(self, region: str, instance_type: str) -> float | None:
+        price = self._ask(
+            "AmazonEC2",
+            ("instanceType", instance_type),
+            ("regionCode", region),
+            ("operatingSystem", "Linux"),
+            ("tenancy", "Shared"),
+            ("preInstalledSw", "NA"),
+            ("capacitystatus", "Used"),
+            ("licenseModel", "No License required"),
+        )
+        if price is not None:
+            self._api_used = True
+        return price
+
+    def _ask(self, service: str, *filters: tuple[str, str]) -> float | None:
+        """The cheapest on-demand rate the pricing API has for these filters."""
         client = self._pricing_client()
         if client is None:
             return None
         try:
             response = client.get_products(
-                ServiceCode="AmazonEC2",
+                ServiceCode=service,
                 MaxResults=10,
                 Filters=[
                     {"Type": "TERM_MATCH", "Field": field, "Value": value}
-                    for field, value in (
-                        ("instanceType", instance_type),
-                        ("regionCode", region),
-                        ("operatingSystem", "Linux"),
-                        ("tenancy", "Shared"),
-                        ("preInstalledSw", "NA"),
-                        ("capacitystatus", "Used"),
-                        ("licenseModel", "No License required"),
-                    )
+                    for field, value in filters
                 ],
             )
         except Exception as exc:  # noqa: BLE001 - any failure means "use the table"
             self._api_failed = True
             self.degraded_reason = _short_reason(exc)
             return None
-        price = _cheapest_on_demand(response.get("PriceList", ()))
-        if price is not None:
-            self._api_used = True
-        return price
+        return _cheapest_on_demand(response.get("PriceList", ()))
 
     def _pricing_client(self) -> Any:
         """Ask the factory every time.
