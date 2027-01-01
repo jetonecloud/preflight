@@ -204,7 +204,9 @@ def test_skipped_checks_surface_the_action_to_add():
 
 def test_groups_are_ordered_by_what_they_are_worth():
     small = outcome([finding(monthly=5.0)], check=COST.checks[0])
-    large = outcome([finding(check="idle-nat-gateways", monthly=90.0)], check=COST.checks[2])
+    large = outcome(
+        [finding(check="idle-nat-gateways", monthly=90.0)], check=COST.check("idle-nat-gateways")
+    )
     groups = result([small, large]).groups()
     assert [group["check"].key for group in groups] == [
         "idle-nat-gateways",

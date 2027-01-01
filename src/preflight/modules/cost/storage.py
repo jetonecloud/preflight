@@ -8,9 +8,17 @@ anywhere you'd normally look - they just sit on the bill as "EBS" forever.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 from preflight.core.findings import Confidence, Estimate, Finding, Resource
-from preflight.core.pricing import ebs_monthly, snapshot_monthly
+from preflight.core.pricing import (
+    EBS_GB_MONTH,
+    LIST_PRICE_NOTE,
+    ebs_monthly,
+    gp3_performance,
+    gp3_saving_monthly,
+    snapshot_monthly,
+)
 from preflight.core.scan import ScanContext, ignored, name_of, tags_to_dict
 from preflight.modules.base import Check
 
@@ -28,6 +36,12 @@ ORPHAN_SNAPSHOT_DAYS = 90
 #: A snapshot of a volume that still exists is probably a backup. We only
 #: mention it once it's a year old and almost certainly superseded.
 STALE_SNAPSHOT_DAYS = 365
+
+#: What moving a region's gp2 volumes has to save a month to be worth a line.
+MIN_GP2_SAVING_USD = 1.0
+
+#: How many volumes a finding names before it says "and N more".
+NAMED = 5
 
 
 def unattached_volumes(ctx: ScanContext) -> Iterator[Finding]:
@@ -87,6 +101,108 @@ def unattached_volumes(ctx: ScanContext) -> Iterator[Finding]:
                 confidence=Confidence.HIGH,
                 estimate=Estimate(monthly, basis),
             )
+
+
+def gp2_volumes(ctx: ScanContext) -> Iterator[Finding]:
+    """gp2 volumes in use that would be as fast, and cheaper, as gp3.
+
+    One finding per region: each volume saves a little, the fix is the same
+    for all of them, and a line for each would bury the rest of the report.
+
+    Detached volumes and stopped instances' disks are left to the checks that
+    say to delete them. Counting a saving on those as well would claim the
+    same money twice.
+    """
+    for region in ctx.regions:
+        volumes = [
+            volume
+            for volume in ctx.collect("ec2:DescribeVolumes", "Volumes", region=region)
+            if volume.get("VolumeType") == "gp2" and volume.get("State") == "in-use"
+        ]
+        ctx.looked_at(len(volumes))
+        if not volumes:
+            continue
+        stopped = _stopped_instance_ids(ctx, region)
+        cheaper = [
+            volume
+            for volume in volumes
+            if not ignored(tags_to_dict(volume.get("Tags")))
+            and not stopped.intersection(_attached_to(volume))
+            and gp3_saving_monthly(_size(volume)) > 0
+        ]
+        monthly = sum(gp3_saving_monthly(_size(volume)) for volume in cheaper)
+        if monthly >= MIN_GP2_SAVING_USD:
+            yield _gp2_finding(region, cheaper, monthly)
+
+
+def _gp2_finding(region: str, volumes: list[dict[str, Any]], monthly: float) -> Finding:
+    count = len(volumes)
+    plural = "volume" if count == 1 else "volumes"
+    size = sum(_size(volume) for volume in volumes)
+    ranked = sorted(volumes, key=lambda volume: (-_size(volume), str(volume.get("VolumeId"))))
+    named = ", ".join(_label(volume) for volume in ranked[:NAMED])
+    more = f", and {count - NAMED} more" if count > NAMED else ""
+    evidence = [
+        f"{count} gp2 {plural} in use, {size:,.0f} GB in all: {named}{more}.",
+        "gp3 is the newer kind of the same disk. It costs 20% less a GB, and its speed "
+        "doesn't depend on its size or run out after a burst.",
+    ]
+    faster = any(gp3_performance(_size(volume)) != gp3_performance(0) for volume in volumes)
+    extra = ""
+    if faster:
+        evidence.append(
+            "The bigger ones are faster than gp3 is by default, so the figure includes "
+            "paying for gp3 to match them. Any that don't need the speed save more."
+        )
+        extra = ", less what gp3 charges for the same IOPS and throughput"
+    gp2, gp3 = EBS_GB_MONTH["gp2"].amount, EBS_GB_MONTH["gp3"].amount
+    return Finding(
+        check="gp2-volumes",
+        module=MODULE,
+        title=f"{count} gp2 {plural} that would cost less as gp3",
+        resource=Resource(id=region, kind="ec2:ebs-volumes", region=region, name="gp2 volumes"),
+        evidence=tuple(evidence),
+        recommendation=(
+            "Change their type to gp3. It's done in place, with the volume attached and in "
+            "use. Above 170 GB, ask for 250 MiB/s, and above 1,000 GB for three IOPS a GB, "
+            "unless you know it needs less. Then change whatever creates them - a launch "
+            "template, Terraform - or the next ones will be gp2 too."
+        ),
+        confidence=Confidence.HIGH,
+        estimate=Estimate(
+            monthly,
+            f"{size:,.0f} GB at ${gp2:.2f}/GB-month as gp2 versus ${gp3:.2f} as gp3{extra} "
+            f"({LIST_PRICE_NOTE}).",
+        ),
+    )
+
+
+def _size(volume: dict[str, Any]) -> float:
+    return float(volume.get("Size") or 0)
+
+
+def _label(volume: dict[str, Any]) -> str:
+    volume_id = str(volume.get("VolumeId"))
+    name = name_of(tags_to_dict(volume.get("Tags")))
+    return f"{name} ({volume_id})" if name else volume_id
+
+
+def _attached_to(volume: dict[str, Any]) -> set[str]:
+    return {str(attachment.get("InstanceId")) for attachment in volume.get("Attachments", ())}
+
+
+def _stopped_instance_ids(ctx: ScanContext, region: str) -> set[str]:
+    reservations = ctx.collect(
+        "ec2:DescribeInstances",
+        "Reservations",
+        region=region,
+        Filters=[{"Name": "instance-state-name", "Values": ["stopped"]}],
+    )
+    return {
+        str(instance.get("InstanceId"))
+        for reservation in reservations
+        for instance in reservation.get("Instances", ())
+    }
 
 
 def old_snapshots(ctx: ScanContext) -> Iterator[Finding]:
@@ -206,6 +322,14 @@ UNATTACHED_VOLUMES = Check(
     looks_for="Disks that aren't attached to anything but are still billed every hour.",
     actions=("ec2:DescribeVolumes",),
     run=unattached_volumes,
+)
+
+GP2_VOLUMES = Check(
+    key="gp2-volumes",
+    title="Volumes still on gp2",
+    looks_for="Disks of the older kind, which cost more than the newer one for the same speed.",
+    actions=("ec2:DescribeVolumes", "ec2:DescribeInstances"),
+    run=gp2_volumes,
 )
 
 OLD_SNAPSHOTS = Check(

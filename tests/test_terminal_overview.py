@@ -80,9 +80,10 @@ def test_it_is_ascii_and_a_name_is_not_markup():
 
 def test_a_long_list_of_shared_checks_is_cut_short_and_says_so():
     def everything():
-        return [outcome([finding()], check=check) for check in COST.checks]
+        checks = COST.checks[: ui.SHARED_SHOWN + 1]
+        assert len(checks) == ui.SHARED_SHOWN + 1
+        return [outcome([finding()], check=check) for check in checks]
 
-    assert len(COST.checks) == ui.SHARED_SHOWN + 1
     text = render(
         overview(scanned("a", "1" * 12, *everything()), scanned("b", "2" * 12, *everything()))
     )

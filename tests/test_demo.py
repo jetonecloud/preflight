@@ -21,7 +21,7 @@ def report():
 
 def test_every_check_runs_and_nothing_is_skipped():
     result = report()
-    assert len(result.outcomes) == 37
+    assert len(result.outcomes) == 38
     assert all(outcome.ran for outcome in result.outcomes)
     assert result.complete
 
@@ -75,6 +75,14 @@ def test_the_findings_that_should_be_there_are():
     assert "legacy-site-elb" in ids, "a classic balancer with no instances"
     assert "analytics-staging" in ids, "a stopped database still billing storage"
     assert "i-0b5a9c1d2e3f40001" in ids, "an instance at 3% CPU"
+
+
+def test_the_api_disks_could_be_gp3_and_the_ones_to_delete_are_not_counted():
+    (disks,) = [f for f in report().findings if f.check == "gp2-volumes"]
+    assert disks.monthly_usd == 15.0
+    assert "api-1-data" in disks.evidence[0]
+    assert "staging-api-data" not in disks.evidence[0], "its instance has been stopped for months"
+    assert "jenkins-data" not in disks.evidence[0], "attached to nothing"
 
 
 def test_every_cost_finding_shows_its_arithmetic():

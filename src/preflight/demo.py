@@ -793,6 +793,28 @@ _VOLUMES: dict[str, list[dict[str, Any]]] = {
             "Encrypted": True,
             "Attachments": [{"InstanceId": "i-0b5a9c1d2e3f40001"}],
         },
+        {
+            # From a launch template written before gp3 was. The staging disk
+            # above is gp2 too, but the thing to do with that one is delete it.
+            "VolumeId": "vol-0a1b2c3d4e5f60013",
+            "Size": 900,
+            "VolumeType": "gp2",
+            "age_days": 300,
+            "State": "in-use",
+            "Encrypted": True,
+            "Attachments": [{"InstanceId": "i-0b5a9c1d2e3f40002"}],
+            "Tags": _tags(Name="api-1-data", Owner="platform"),
+        },
+        {
+            "VolumeId": "vol-0a1b2c3d4e5f60014",
+            "Size": 100,
+            "VolumeType": "gp2",
+            "age_days": 300,
+            "State": "in-use",
+            "Encrypted": True,
+            "Attachments": [{"InstanceId": "i-0b5a9c1d2e3f40002"}],
+            "Tags": _tags(Name="api-1-root", Owner="platform"),
+        },
     ],
     "eu-west-1": [
         {

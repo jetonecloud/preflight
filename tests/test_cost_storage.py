@@ -12,6 +12,7 @@ from conftest import days_ago, denied, findings, run, tags
 
 from preflight.core.findings import Confidence
 from preflight.modules.cost.storage import (
+    GP2_VOLUMES,
     MIN_VOLUME_AGE_DAYS,
     OLD_SNAPSHOTS,
     ORPHAN_SNAPSHOT_DAYS,
@@ -166,3 +167,62 @@ def test_losing_the_ami_permission_skips_rather_than_guesses():
     outcome = run(OLD_SNAPSHOTS, data)
     assert outcome.status == "skipped"
     assert outcome.missing_action == "ec2:DescribeImages"
+
+
+# --- gp2 that could be gp3 ------------------------------------------------
+
+
+def gp2(volume_id="vol-0aaa1111bbbb2222a", size=100, instance="i-1", **extra):
+    attached = [{"InstanceId": instance}]
+    return volume(volume_id, size, "gp2", **{"State": "in-use", "Attachments": attached, **extra})
+
+
+def reading(*volumes, stopped=()):
+    instances = [{"InstanceId": instance} for instance in stopped]
+    return {
+        "describe_volumes": {"Volumes": list(volumes)},
+        "describe_instances": {"Reservations": [{"Instances": instances}]},
+    }
+
+
+def test_a_regions_gp2_volumes_are_one_finding():
+    (found,) = findings(GP2_VOLUMES, reading(gp2(), gp2("vol-b", 150, Tags=tags(Name="db"))))
+    assert found.monthly_usd == 5.0
+    assert found.title == "2 gp2 volumes that would cost less as gp3"
+    assert found.id == "cost/gp2-volumes/us-east-1/us-east-1"
+    assert "db (vol-b), vol-0aaa1111bbbb2222a." in found.evidence[0], "the biggest first"
+    assert "250 GB at $0.10/GB-month as gp2 versus $0.08 as gp3 (" in found.estimate.basis
+
+
+def test_a_big_volume_is_charged_for_staying_as_fast():
+    (found,) = findings(GP2_VOLUMES, reading(gp2(size=2000)))
+    assert found.monthly_usd == 20.0, "not the 40 the storage alone would save"
+    assert "less what gp3 charges for the same IOPS and throughput" in found.estimate.basis
+    assert any("faster than gp3 is by default" in line for line in found.evidence)
+
+
+def test_volumes_with_nothing_to_gain_are_left_alone():
+    assert findings(GP2_VOLUMES, reading(gp2(size=200))) == (), "as fast, it would cost more"
+    assert findings(GP2_VOLUMES, reading(gp2(size=8))) == (), "sixteen cents"
+    assert findings(GP2_VOLUMES, reading(volume(kind="gp3", State="in-use"))) == ()
+    kept = gp2(Tags=tags(**{"preflight:ignore": "moving it in May"}))
+    assert findings(GP2_VOLUMES, reading(kept)) == ()
+
+
+def test_a_volume_another_check_says_to_delete_is_not_counted_twice():
+    assert findings(GP2_VOLUMES, reading(volume(kind="gp2"))) == (), "attached to nothing"
+    assert findings(GP2_VOLUMES, reading(gp2(), stopped=["i-1"])) == ()
+    (found,) = findings(GP2_VOLUMES, reading(gp2(), gp2("vol-b", instance="i-2"), stopped=["i-1"]))
+    assert found.monthly_usd == 2.0
+
+
+def test_a_long_list_of_volumes_is_cut_short():
+    (found,) = findings(GP2_VOLUMES, reading(*(gp2(f"vol-{n}") for n in range(8))))
+    assert found.evidence[0].endswith("vol-4, and 3 more.")
+
+
+def test_gp2_without_permission_to_see_instances_is_skipped_not_guessed():
+    responses = {**reading(gp2()), "describe_instances": denied("DescribeInstances")}
+    outcome = run(GP2_VOLUMES, responses)
+    assert outcome.status == "skipped"
+    assert outcome.missing_action == "ec2:DescribeInstances"
