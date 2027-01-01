@@ -26,11 +26,14 @@ import html
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from preflight.core import brand
+from preflight.core.naming import OVERVIEW_STEM
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from preflight.core.findings import Finding
+    from preflight.core.overview import AccountScan, Overview
     from preflight.core.report import ScanResult
 
 #: Every colour is paired with a word wherever it's used. The severity ones
@@ -672,4 +675,177 @@ def _colophon(version: str) -> str:
             f'<p>Want a hand fixing these? <a href="{esc(brand.BOOK)}">Book a call</a>.</p>',
             "</footer>",
         )
+    )
+
+
+# --- several accounts -------------------------------------------------------
+
+
+def build_overview(overview: Overview) -> str:
+    """The page in front of several accounts' reports, linked to each."""
+    return _page(
+        "Preflight: accounts overview",
+        (
+            _overview_top(overview),
+            _unread(overview),
+            _overview_start(overview),
+            _accounts(overview),
+            _shared(overview),
+            _colophon(overview.version),
+        ),
+    )
+
+
+def write_overview(overview: Overview, directory: Any) -> Path:
+    """Write the overview page next to the reports it links to."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    when = overview.finished_at.strftime("%Y%m%d-%H%M%S")
+    path = directory / f"{OVERVIEW_STEM}-{when}.html"
+    path.write_text(build_overview(overview), encoding="utf-8")
+    return path
+
+
+def _account(scan: AccountScan) -> str:
+    """An account's name, linked to its page if it has one.
+
+    By file name alone: every page of one run is in one directory, and the
+    links have to survive that directory being moved or zipped. The `./`
+    keeps a name from being read as anything but a file.
+    """
+    page = next((Path(file).name for file in scan.files if file.endswith(".html")), None)
+    if page is None:
+        return esc(scan.name)
+    return f'<a href="./{esc(quote(page))}">{esc(scan.name)}</a>'
+
+
+def _overview_top(overview: Overview) -> str:
+    from preflight.core.report import money, plural
+
+    when = overview.finished_at.strftime("%d %B %Y at %H:%M UTC")
+    read, count = len(overview.scans), len(overview.findings)
+    lines = [
+        "<header>",
+        f"<h1>Preflight: {read} {plural(read, 'account')}</h1>",
+        f'<p class="dim">Scanned {when} with Preflight {esc(overview.version)}.</p>',
+    ]
+    if overview.redacted:
+        lines.append(
+            '<p class="note"><strong>Redacted.</strong> Accounts and resources have been '
+            "replaced with pseudonyms. Each account's are its own: vol-1 in one isn't vol-1 "
+            "in another.</p>"
+        )
+    if overview.priced:
+        lines += [
+            f'<p class="saving">{esc(money(overview.monthly_usd))} a month</p>',
+            f"<p>Estimated saving across them. {esc(money(overview.annual_usd))} a year.</p>",
+        ]
+    elif count:
+        lines.append(f'<p class="saving">{count} {plural(count, "finding")} worth a look</p>')
+    else:
+        lines.append('<p class="saving">Nothing worth flagging</p>')
+    lines.append(f"<p>{count} {plural(count, 'finding')}: {_counts(overview.by_severity)}.</p>")
+    if overview.accepted:
+        were = "was" if overview.accepted == 1 else "were"
+        lines.append(f'<p class="dim">{overview.accepted} more {were} accepted, not counted.</p>')
+    lines.append("</header>")
+    return "\n".join(lines)
+
+
+def _unread(overview: Overview) -> str:
+    """Before anything that adds up, since every total leaves these out."""
+    if not overview.unread:
+        return ""
+    return "\n".join(
+        (
+            "<section>",
+            "<h2>Not read</h2>",
+            "<p>Missing from every figure on this page.</p>",
+            "<ul>",
+            *(
+                f"<li><strong>{esc(entry.name)}</strong>: {esc(entry.reason)}"
+                f"{f' {esc(entry.hint)}' if entry.hint else ''}</li>"
+                for entry in overview.unread
+            ),
+            "</ul>",
+            "</section>",
+        )
+    )
+
+
+def _overview_start(overview: Overview) -> str:
+    from preflight.core.report import per_month
+
+    if not overview.headline:
+        return ""
+    accounts = {scan.name: _account(scan) for scan in overview.scans}
+    items = []
+    for placed in overview.headline:
+        finding = placed.finding
+        marker = per_month(finding.monthly_usd) or f"{finding.level.label} severity"
+        items.append(
+            f"<li><strong>{esc(finding.title)}</strong><br>\n"
+            f"{esc(marker)}, in {accounts[placed.account]}: {_resource(finding.resource)}, "
+            f"{esc(finding.resource.region)}<br>\n{esc(finding.recommendation)}</li>"
+        )
+    return "\n".join(
+        (
+            "<section>",
+            "<h2>Start here</h2>",
+            f"<p>The {len(items)} worth doing first in any of them, by what they save.</p>",
+            '<ol class="start">',
+            *items,
+            "</ol>",
+            "</section>",
+        )
+    )
+
+
+def _accounts(overview: Overview) -> str:
+    from preflight.core.report import money
+
+    rows = []
+    for scan in overview.ranked():
+        result, counts = scan.result, scan.result.by_severity
+        name = _account(scan)
+        # Redacted, the ID is the name.
+        rows.append(
+            [
+                name if result.account.id == scan.name else f"{name} ({code(result.account.id)})",
+                *(str(counts[level]) for level in ("high", "medium", "low")),
+                esc(money(result.monthly_usd)) if result.priced else "",
+                str(scan.incomplete) if scan.incomplete else "",
+            ]
+        )
+    table = _table(["Account", "High", "Medium", "Low", "$/month", "Not checked"], rows, "lrrrrr")
+    return (
+        "<section>\n<h2>The accounts</h2>\n"
+        "<p>In the order to open them: most high-severity findings first, then the most "
+        f"money.</p>\n{table}\n</section>"
+    )
+
+
+def _shared(overview: Overview) -> str:
+    from preflight.core.report import money
+
+    shared = overview.shared()
+    if not shared:
+        return ""
+    table = _table(
+        ["Check", "Accounts", "Findings", "$/month"],
+        (
+            [
+                esc(item.check.title),
+                ", ".join(esc(name) for name in item.accounts),
+                str(len(item.findings)),
+                esc(money(item.monthly_usd)) if item.monthly_usd is not None else "",
+            ]
+            for item in shared
+        ),
+        "llrr",
+    )
+    return (
+        "<section>\n<h2>In more than one account</h2>\n"
+        "<p>These often have one cause, a template or a module, and are one fix there.</p>\n"
+        f"{table}\n</section>"
     )

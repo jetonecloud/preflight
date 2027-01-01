@@ -838,7 +838,7 @@ def _audit_accounts(
     fails doesn't stop the others: it's named in the overview, and the
     command exits 1 so a script can tell a partial answer from a whole one.
     """
-    from preflight.core import accept, accounts, aws, overview
+    from preflight.core import accept, accounts, aws, overview, webpage
 
     if days < 1:
         _fail("--days has to be at least 1.", code=2)
@@ -940,11 +940,14 @@ def _audit_accounts(
         redacted=redact,
     )
     json_path = None if no_json else _short(overview.write(together, out or Path.cwd()))
+    html_path = _short(webpage.write_overview(together, out or Path.cwd())) if as_html else None
     ui.console.print()
     if terminal:
         for scan in together.ranked():
             ui.print_report(scan.result, paged=False)
     ui.print_overview(together, json_path=json_path)
+    if html_path:
+        ui.print_html_written(html_path)
     if not as_pdf and not terminal:
         ui.print_hint("For each account's report in full: --pdf, or --terminal to read it here.\n")
     ui.print_scan_footer(together.seconds)
