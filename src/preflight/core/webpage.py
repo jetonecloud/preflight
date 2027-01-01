@@ -88,6 +88,19 @@ li { margin: .35rem 0; }
 .finding .where { grid-column: 3 / -1; color: var(--dim); font-size: .9rem; }
 .finding .body { padding: 0 0 1rem 3rem; scroll-margin-top: 6rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.controls {
+  position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: .6rem 1rem;
+  align-items: end; padding: .75rem 0; background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.controls label { color: var(--dim); font-size: .85rem; }
+.controls input, .controls select, .controls button {
+  display: block; font: inherit; font-size: .95rem; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); padding: .35rem .5rem;
+}
+.controls .search { flex: 1 1 14rem; }
+.controls .search input { width: 100%; }
+.controls output { flex-basis: 100%; color: var(--dim); font-size: .9rem; }
 footer { border-top: 1px solid var(--line); margin-top: 3rem; color: var(--dim); }
 @media (max-width: 40rem) {
   .finding summary { grid-template-columns: 2rem minmax(0, 1fr) auto; }
@@ -97,9 +110,116 @@ footer { border-top: 1px solid var(--line); margin-top: 3rem; color: var(--dim);
 }
 @media print {
   body { max-width: none; padding: 0; }
+  .controls { display: none; }
   .finding summary { break-after: avoid; }
   .finding::details-content { content-visibility: visible; display: block; }
 }
+"""
+
+
+#: Filtering and sorting, over what's already on the page. It adds no text of
+#: its own but the count, and that through `textContent`, so nothing in a
+#: report is ever parsed a second time. Without it the page is the whole
+#: report in its usual order, and the controls stay hidden.
+SCRIPT = """
+"use strict";
+(() => {
+  const list = document.getElementById("findings");
+  const form = document.getElementById("controls");
+  if (!list || !form) return;
+  const { search, severity, module, region, sort, toggle, shown } = form.elements;
+  const ranks = { high: 0, medium: 1, low: 2 };
+  const items = Array.from(list.children, (node, order) => ({
+    node, order,
+    severity: node.dataset.severity,
+    module: node.dataset.module,
+    region: node.dataset.region,
+    cost: Number(node.dataset.cost || 0),
+    text: node.textContent.toLowerCase(),
+  }));
+  const orders = {
+    report: () => 0,
+    saving: (a, b) => b.cost - a.cost,
+    severity: (a, b) => ranks[a.severity] - ranks[b.severity] || b.cost - a.cost,
+  };
+  const dollars = new Intl.NumberFormat("en-US", {
+    style: "currency", currency: "USD", maximumFractionDigits: 0,
+  });
+  const visible = () => items.filter((item) => !item.node.hidden);
+
+  const label = () => {
+    const open = visible();
+    const all = open.length > 0 && open.every((item) => item.node.open);
+    toggle.textContent = all ? "Close all" : "Open all";
+  };
+  const filter = () => {
+    const words = search.value.toLowerCase().split(/\\s+/).filter(Boolean);
+    for (const item of items) {
+      item.node.hidden = !(
+        (!severity.value || item.severity === severity.value) &&
+        (!module.value || item.module === module.value) &&
+        (!region.value || item.region === region.value) &&
+        words.every((word) => item.text.includes(word))
+      );
+    }
+    const left = visible();
+    const cost = left.reduce((total, item) => total + item.cost, 0);
+    shown.value = `Showing ${left.length} of ${items.length}` +
+      (cost ? `, ${dollars.format(cost)} a month` : "");
+    label();
+  };
+  const arrange = () => {
+    const by = orders[sort.value] || orders.report;
+    list.append(...[...items].sort((a, b) => by(a, b) || a.order - b.order)
+      .map((item) => item.node));
+  };
+  // A link to a finding has to work whatever the filters are hiding.
+  const follow = () => {
+    const target = document.getElementById(location.hash.slice(1));
+    const item = target && items.find(({ node }) => node.contains(target));
+    if (!item) return;
+    if (item.node.hidden) {
+      form.reset();
+      filter();
+      arrange();
+    }
+    item.node.open = true;
+    item.node.scrollIntoView();
+  };
+
+  form.addEventListener("submit", (event) => event.preventDefault());
+  form.addEventListener("input", filter);
+  sort.addEventListener("change", arrange);
+  toggle.addEventListener("click", () => {
+    const open = toggle.textContent === "Open all";
+    for (const item of visible()) item.node.open = open;
+    label();
+  });
+  list.addEventListener("toggle", label, true);
+  window.addEventListener("hashchange", follow);
+  // The same link twice doesn't change the hash, and has to work twice.
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest('a[href^="#finding-"]');
+    if (link && link.hash === location.hash) follow();
+  });
+
+  // Paper can't be clicked: print what's showing in full, then put it back.
+  let closed = [];
+  window.addEventListener("beforeprint", () => {
+    closed = visible().filter((item) => !item.node.open);
+    for (const item of closed) item.node.open = true;
+  });
+  window.addEventListener("afterprint", () => {
+    for (const item of closed) item.node.open = false;
+    closed = [];
+  });
+
+  form.hidden = false;
+  // A browser can restore the controls' old values when a page is reloaded.
+  filter();
+  arrange();
+  follow();
+})();
 """
 
 
@@ -149,13 +269,24 @@ def _hash(text: str) -> str:
     return f"'sha256-{base64.b64encode(digest).decode('ascii')}'"
 
 
-def _page(title: str, sections: Iterable[str]) -> str:
+def _page(title: str, sections: Iterable[str], *, script: str = "") -> str:
     """A whole document around `sections`, allowed to load nothing.
 
-    The styles are allowed by their hash rather than by `unsafe-inline`, so
-    the policy permits the one block written here and no other.
+    The styles and the script are allowed by their hashes rather than by
+    `unsafe-inline`, so the policy permits the blocks written here and no
+    others: a script that got into the page some other way wouldn't run.
     """
-    policy = f"default-src 'none'; style-src {_hash(STYLE)}; base-uri 'none'; form-action 'none'"
+    allowed = _hash(script) if script else "'none'"
+    policy = "; ".join(
+        (
+            "default-src 'none'",
+            f"style-src {_hash(STYLE)}",
+            f"script-src {allowed}",
+            "base-uri 'none'",
+            "form-action 'none'",
+        )
+    )
+    tail = f"\n<script>{script}</script>" if script else ""
     body = "\n\n".join(section for section in sections if section)
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -169,7 +300,7 @@ def _page(title: str, sections: Iterable[str]) -> str:
 <style>{STYLE}</style>
 </head>
 <body>
-{body}
+{body}{tail}
 </body>
 </html>
 """
@@ -192,6 +323,7 @@ def build(result: ScanResult) -> str:
             _method(result),
             _colophon(result.version),
         ),
+        script=SCRIPT if result.findings else "",
     )
 
 
@@ -319,10 +451,53 @@ def _findings(result: ScanResult) -> str:
             "<h2>Everything we found</h2>",
             "<p>Open one for its evidence, its arithmetic and what to do. "
             "The numbers match the PDF and the Markdown.</p>",
+            _controls(result, [finding for _number, _check, finding in numbered]),
             '<div id="findings">',
             *(_finding(number, check, finding) for number, check, finding in numbered),
             "</div>",
             "</section>",
+        )
+    )
+
+
+def _select(name: str, label: str, options: Iterable[tuple[str, str]]) -> str:
+    choices = "".join(
+        f'<option value="{esc(value)}">{esc(text)}</option>' for value, text in options
+    )
+    return f'<label>{esc(label)}<select name="{name}">{choices}</select></label>'
+
+
+def _controls(result: ScanResult, findings: list[Finding]) -> str:
+    """What to show and in what order. Hidden until the script is there to act on it.
+
+    Only what the findings have is offered, so no choice comes up empty.
+    """
+    levels = {finding.level.label for finding in findings}
+    names = {module.key: module.name for module in result.modules}
+    modules = dict.fromkeys(finding.module for finding in findings)
+    regions = sorted({finding.resource.region for finding in findings})
+    return "\n".join(
+        (
+            '<form id="controls" class="controls" autocomplete="off" hidden>',
+            '<label class="search">Search'
+            '<input type="search" name="search" placeholder="a name, an ID, an owner"></label>',
+            _select(
+                "severity",
+                "Severity",
+                [("", "All"), *((key, key) for key in ("high", "medium", "low") if key in levels)],
+            ),
+            _select(
+                "module", "Module", [("", "All"), *((key, names.get(key, key)) for key in modules)]
+            ),
+            _select("region", "Region", [("", "All"), *((key, key) for key in regions)]),
+            _select(
+                "sort",
+                "Order",
+                [("report", "As numbered"), ("saving", "Saving"), ("severity", "Severity")],
+            ),
+            '<button type="button" name="toggle">Open all</button>',
+            '<output name="shown"></output>',
+            "</form>",
         )
     )
 
@@ -340,7 +515,9 @@ def _finding(number: int, check: Any, finding: Finding) -> str:
     if resource.owner:
         where.append(f"owner: {esc(resource.owner)}")
     lines = [
-        '<details class="finding">',
+        f'<details class="finding" data-severity="{esc(finding.level.label)}" '
+        f'data-module="{esc(finding.module)}" data-region="{esc(resource.region)}" '
+        f'data-cost="{finding.monthly_usd or 0:.2f}">',
         f'<summary><span class="number dim">{number}</span> {_severity(finding.level)} '
         f'<span class="title">{esc(finding.title)}</span> '
         f'<span class="number">{esc(per_month(finding.monthly_usd) or "")}</span> '
