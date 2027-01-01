@@ -106,6 +106,7 @@ li { margin: .35rem 0; }
 .controls output { flex-basis: 100%; color: var(--dim); font-size: .9rem; }
 footer { border-top: 1px solid var(--line); margin-top: 3rem; color: var(--dim); }
 @media (max-width: 40rem) {
+  .controls { position: static; }
   .finding summary { grid-template-columns: 2rem minmax(0, 1fr) auto; }
   .finding .title { grid-column: 1 / -1; grid-row: 2; }
   .finding .where { grid-column: 1 / -1; }
@@ -217,10 +218,19 @@ SCRIPT = """
     closed = [];
   });
 
+  // Whatever is scrolled to, by a link or the keyboard, stops below the
+  // controls while they're stuck to the top rather than behind them.
+  const clear = () => {
+    const stuck = getComputedStyle(form).position === "sticky";
+    document.documentElement.style.scrollPaddingTop = stuck ? `${form.offsetHeight}px` : "";
+  };
+  window.addEventListener("resize", clear);
+
   form.hidden = false;
   // A browser can restore the controls' old values when a page is reloaded.
   filter();
   arrange();
+  clear();
   follow();
 })();
 """
