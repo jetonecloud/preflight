@@ -1289,6 +1289,13 @@ def print_markdown_written(path: str) -> None:
     )
 
 
+def print_html_written(path: str) -> None:
+    """Where the web page went, and what it's for."""
+    console.print(
+        _indented(f"[dim]Web page, to open in a browser:[/dim] [cyan]{escape(path)}[/cyan]\n")
+    )
+
+
 def print_runbook(runbook: Any, *, source: str, path: str | None) -> None:
     """What went into a runbook, and what to know before opening it."""
     from preflight.core.report import plural

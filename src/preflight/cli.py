@@ -345,6 +345,9 @@ class Delivery:
     #: A Markdown copy as well, for an issue or a ticket. Only ever asked
     #: for with --markdown, so it's never a question.
     markdown: bool = False
+    #: A web page as well, to search and filter. Asked for with --html, and
+    #: never a question, for the same reason.
+    html: bool = False
 
     @property
     def as_pdf(self) -> bool:
@@ -420,11 +423,12 @@ def _deliver(result: Any, out: Path | None, delivery: Delivery) -> None:
     Files are written before anything is printed, so the line that names one
     is a fact rather than an intention.
     """
-    from preflight.core import markdown, paper, report
+    from preflight.core import markdown, paper, report, webpage
 
     directory = out or Path.cwd()
     json_path = report.write(result, directory) if delivery.json else None
     markdown_path = markdown.write(result, directory) if delivery.markdown else None
+    html_path = webpage.write(result, directory) if delivery.html else None
     if delivery.as_pdf:
         written = paper.write(result, directory)
         ui.print_delivered(
@@ -440,6 +444,8 @@ def _deliver(result: Any, out: Path | None, delivery: Delivery) -> None:
             ui.print_hint(f"As a PDF, without scanning again: {again}")
     if markdown_path:
         ui.print_markdown_written(_short(markdown_path))
+    if html_path:
+        ui.print_html_written(_short(html_path))
     ui.print_scan_footer(result.seconds)
 
 
@@ -471,6 +477,10 @@ def demo(
         bool,
         typer.Option("--markdown", help="Write the sample report as Markdown too."),
     ] = False,
+    as_html: Annotated[
+        bool,
+        typer.Option("--html", help="Write the sample report as a web page too."),
+    ] = False,
 ) -> None:
     """Print a sample report, with no AWS account and no credentials.
 
@@ -495,6 +505,7 @@ def demo(
             ask=_interactive(),
         ),
         markdown=as_markdown,
+        html=as_html,
     )
 
     def starting(check: Any, status: Any) -> None:
@@ -634,6 +645,7 @@ def _audit(
     accept_file: Path | None = None,
     no_accept: bool = False,
     as_markdown: bool = False,
+    as_html: bool = False,
 ) -> None:
     """Read the account and report on it.
 
@@ -693,6 +705,7 @@ def _audit(
             ask=_interactive() and not yes,
         ),
         markdown=as_markdown,
+        html=as_html,
     )
 
     _confirm_reading("Read the account now?", yes=yes)
@@ -816,6 +829,7 @@ def _audit_accounts(
     yes: bool,
     no_accept: bool,
     as_markdown: bool = False,
+    as_html: bool = False,
 ) -> None:
     """Read every account a file lists, then say what they add up to.
 
@@ -904,7 +918,12 @@ def _audit_accounts(
         if redact:
             scan = scan.redact(len(scans) + 1)
         files = _write_account(
-            scan.result, out, json=not no_json, as_pdf=as_pdf, as_markdown=as_markdown
+            scan.result,
+            out,
+            json=not no_json,
+            as_pdf=as_pdf,
+            as_markdown=as_markdown,
+            as_html=as_html,
         )
         scans.append(replace(scan, files=files))
 
@@ -990,14 +1009,20 @@ def _sign_in(
 
 
 def _write_account(
-    result: Any, out: Path | None, *, json: bool, as_pdf: bool, as_markdown: bool = False
+    result: Any,
+    out: Path | None,
+    *,
+    json: bool,
+    as_pdf: bool,
+    as_markdown: bool = False,
+    as_html: bool = False,
 ) -> tuple[str, ...]:
     """One account's files, written as soon as it's read.
 
     Not saved up for the end: somebody who stops after three accounts of
     five keeps the three.
     """
-    from preflight.core import markdown, paper, report
+    from preflight.core import markdown, paper, report, webpage
 
     directory = out or Path.cwd()
     files = []
@@ -1005,6 +1030,8 @@ def _write_account(
         files.append(_short(paper.write(result, directory).path))
     if as_markdown:
         files.append(_short(markdown.write(result, directory)))
+    if as_html:
+        files.append(_short(webpage.write(result, directory)))
     if json:
         files.append(_short(report.write(result, directory)))
     return tuple(files)
@@ -1143,6 +1170,13 @@ def scan(
             help="Write the report as Markdown too, for an issue, a pull request or a ticket.",
         ),
     ] = False,
+    as_html: Annotated[
+        bool,
+        typer.Option(
+            "--html",
+            help="Write the report as a web page too, to search and filter in a browser.",
+        ),
+    ] = False,
     redact: Annotated[
         bool,
         typer.Option(
@@ -1239,6 +1273,7 @@ def scan(
                 yes=yes,
                 no_accept=no_accept,
                 as_markdown=as_markdown,
+                as_html=as_html,
             )
             return
         _audit(
@@ -1258,6 +1293,7 @@ def scan(
             accept_file=accept_file,
             no_accept=no_accept,
             as_markdown=as_markdown,
+            as_html=as_html,
         )
         return
 
@@ -1268,6 +1304,7 @@ def scan(
         ("--pdf", as_pdf),
         ("--terminal", terminal),
         ("--markdown", as_markdown),
+        ("--html", as_html),
         ("--accept-file", accept_file is not None),
         ("--no-accept", no_accept),
     ):
@@ -1499,6 +1536,12 @@ def report(
             "--markdown", help="Write it as Markdown too, for an issue, a pull request or a ticket."
         ),
     ] = False,
+    as_html: Annotated[
+        bool,
+        typer.Option(
+            "--html", help="Write it as a web page too, to search and filter in a browser."
+        ),
+    ] = False,
     out: Annotated[
         Path | None,
         typer.Option("--out", "-o", help="Directory to write files into. Default: here."),
@@ -1510,11 +1553,12 @@ def report(
     the report is the one the scan made, as of the day it ran. Name an
     export, or name none and it opens the newest in this directory.
 
-    --markdown writes a copy to paste into an issue or a ticket as well.
+    --markdown writes a copy to paste into an issue or a ticket as well, and
+    --html one to open in a browser, where the findings can be searched.
     --redact makes a copy to share, with the account taken out of it. The
     export it was made from is left as it is.
     """
-    from preflight.core import markdown, paper
+    from preflight.core import markdown, paper, webpage
     from preflight.core import report as report_file
     from preflight.core.compare import CompareError, latest
     from preflight.core.export import ExportError, load
@@ -1557,6 +1601,7 @@ def report(
         json_path = _short(report_file.write(result, target)) if as_json else None
         written = paper.write(result, target) if as_pdf else None
         markdown_path = _short(markdown.write(result, target)) if as_markdown else None
+        html_path = _short(webpage.write(result, target)) if as_html else None
     except OSError as exc:
         _fail(f"Couldn't write into {target} ({exc.strerror or exc}).")
     if written:
@@ -1567,6 +1612,8 @@ def report(
         ui.show_report(result, json_path=json_path)
     if markdown_path:
         ui.print_markdown_written(markdown_path)
+    if html_path:
+        ui.print_html_written(html_path)
     ui.print_reopened_footer(None if result.redacted else _short(path))
 
 
