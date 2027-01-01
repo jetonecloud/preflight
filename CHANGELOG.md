@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **Two more kinds of waste.** The Cost Check now looks for databases nobody uses and disks of the older, dearer kind. See [`docs/cost-check.md`](docs/cost-check.md#gp2-volumes).
+  - `idle-databases`: running RDS instances without one connection in the whole window, priced with their storage and standby. Replicas, their sources, members of a cluster and new databases are left alone.
+  - `gp2-volumes`: gp2 volumes in use that would cost less as gp3, one finding per region. The saving counts what gp3 charges to be as fast as the gp2 volume was, so it isn't always the 20% usually quoted, and a volume with nothing to gain isn't reported.
+  - Neither counts money another check already does: a detached volume, or a stopped instance's disks, are only reported as things to delete.
+  - No new permissions: a role already deployed runs both. Databases are priced by the pricing API, or a built-in table of common classes.
+  - `preflight runbook` has commands for both, and `preflight demo` shows both: the copy of production a migration was rehearsed on, still running, and the API's disks.
 - **The report as a web page.** `--html` on `preflight report`, `scan` and `demo` writes the report as one HTML file that opens from disk, for working through a long list of findings. See [`docs/reopening.md`](docs/reopening.md#in-a-browser).
   - Search by any words in a finding, narrow by severity, module and region, and order by saving or severity. It says how many are showing and what they come to a month.
   - The same sections as the PDF, and the same numbers on the findings. Each is one line until it's opened; printing opens what's showing.
@@ -12,7 +18,7 @@ All notable changes to this project are documented in this file. The format is b
   - With `--accounts`, each account gets a page, and an overview page links to them: what couldn't be read, the total, where to start, and what's wrong in more than one.
   - Written alongside the terminal report or the PDF, never instead of them, and never asked about. `--redact` covers it, file name included.
 - **A runbook for what a scan found.** `preflight runbook` writes down the AWS CLI commands that would fix the open findings, for you to read and run yourself. Preflight still changes nothing: it makes no AWS calls to write one, and its role only reads. See [`docs/runbook.md`](docs/runbook.md).
-  - Commands for 29 of the 37 checks: look first, take a copy where there's one to take, then the change. Each is marked as a look, a change, or something that can't be undone, and each finding says how to take it back. The rest are listed with their advice.
+  - Commands for 31 of the 39 checks: look first, take a copy where there's one to take, then the change. Each is marked as a look, a change, or something that can't be undone, and each finding says how to take it back. The rest are listed with their advice.
   - What Preflight can't know, such as which instance type to move to, is left as `'<smaller-type>'`, quoted so it can't run as it is.
   - Resource names are quoted for the shell and kept from being read as options or files by the AWS CLI. A name with no safe spelling gets no command.
   - Narrow it to a resource, a check or a pattern, or with `--severity`. `--print` and `--json` write to stdout instead of a file. Redacted scans are refused, and accepted findings are left out.

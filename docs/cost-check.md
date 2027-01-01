@@ -1,6 +1,7 @@
 # The Cost Check
 
-Nine checks that look for things you're paying for and not using. This page
+Eleven checks that look for things you're paying for and not using, or paying
+too much for. This page
 is the full reference: what each one looks at, what makes it stay quiet, and
 how the dollar figures are worked out.
 
@@ -22,16 +23,49 @@ preflight scan --list-checks
 |---|---|---|
 | `unattached-ebs-volumes` | Volumes in the `available` state — attached to nothing, billed anyway | The volume is less than 7 days old |
 | `unassociated-public-ips` | Elastic IPs with no instance, interface or association | It's a BYOIP address, which isn't billed at the Amazon rate |
+| `gp2-volumes` | gp2 volumes in use that would cost less, and be as fast, as gp3. One finding per region | It's attached to a stopped instance, matching its speed would cost more than it saves, or a region's volumes come to under $1 a month |
 | `idle-nat-gateways` | NAT gateways with no bytes **and** no connections over the window | Any traffic at all, or the gateway is younger than the window |
 | `idle-load-balancers` | ALB/NLB/GWLB with no target groups, no registered targets, or no requests; Classic LBs with no instances | Healthy targets *and* traffic, or CloudWatch has no data to judge by |
 | `long-stopped-instances` | Instances stopped 30+ days whose EBS volumes are still billed | Stopped more recently, managed by an Auto Scaling group, or no volumes attached |
 | `stopped-databases` | RDS instances that are stopped but still charged for storage | The instance is running |
+| `idle-databases` | Running RDS instances with no connections at all over the window | A single connection, metrics for less than half the window, a replica or the source of one, part of a cluster, or younger than the window |
 | `old-snapshots` | EBS snapshots 90+ days old whose source volume is gone, or 365+ days old | **Any AMI references the snapshot**, or it's still being taken |
 | `old-database-snapshots` | Manual RDS snapshots 180+ days old | It's an automated snapshot — that's the retention policy working |
 | `oversized-instances` | Running instances whose peak CPU stayed under 10% for the whole window | Fewer than half the expected datapoints, a single busy hour, 50 GB/day of inbound traffic, spot or dedicated capacity, or no price for the smaller size |
 
 Every threshold above is a constant at the top of the file that implements
 the check, under [`src/preflight/modules/cost/`](../src/preflight/modules/cost/).
+
+### gp2 volumes
+
+gp3 costs 20% less a GB than gp2, and a volume changes over in place, attached
+and in use. What it doesn't always do is stay as fast. gp2 gets faster with
+size, and gp3 comes with 3,000 IOPS and 125 MiB/s whatever its size, and
+charges for more. So the figure is for a gp3 volume that matches:
+
+| gp2 size | Priced as gp3 with |
+|---|---|
+| Up to 170 GB | What's included |
+| Over 170 GB | 250 MiB/s, $5 a month more |
+| Over 1,000 GB | And three IOPS a GB, up to 16,000, at $0.005 each over 3,000 |
+
+Between 170 GB and 250 GB that costs more than it saves, and those volumes
+aren't reported. If yours don't need the speed, change them too and save the
+whole 20%.
+
+Detached volumes and stopped instances' disks aren't counted here, since other
+checks say to delete them.
+
+### Databases nobody connects to
+
+The bar is no connections at all, from CloudWatch's `DatabaseConnections`,
+which doesn't count RDS's own. Few connections isn't idle: one a month may be
+the report the database is for. For the same reason the confidence is medium,
+and a longer window is better evidence: `--days 60`.
+
+The figure is the instance and its storage, both doubled with a standby. SQL
+Server and Oracle are priced for storage alone, since what the instance costs
+depends on the licence. The finding says so.
 
 ## Silencing a finding
 
@@ -100,16 +134,16 @@ inferred from usage metrics, which can be wrong for something seasonal.
 |---|---|
 | `sts:GetCallerIdentity` | Every scan, to show you which account it's about to read |
 | `ec2:DescribeRegions` | Finding the regions to scan |
-| `ec2:DescribeVolumes` | Unattached volumes, stopped instances, old snapshots |
+| `ec2:DescribeVolumes` | Unattached and gp2 volumes, stopped instances, old snapshots |
 | `ec2:DescribeAddresses` | Elastic IPs |
 | `ec2:DescribeNatGateways` | NAT gateways |
-| `ec2:DescribeInstances` | Stopped and oversized instances |
+| `ec2:DescribeInstances` | Stopped and oversized instances, and which disks belong to a stopped one |
 | `ec2:DescribeSnapshots`, `ec2:DescribeImages` | Old snapshots, and the AMI guard |
 | `elasticloadbalancing:Describe*` | Load balancers and their targets |
 | `autoscaling:DescribeAutoScalingGroups` | Knowing which instances a group manages |
 | `rds:DescribeDBInstances`, `rds:DescribeDBSnapshots` | Databases and their snapshots |
 | `cloudwatch:GetMetricStatistics` | Whether anything is actually using it |
-| `pricing:GetProducts` | Instance prices |
+| `pricing:GetProducts` | Instance and database prices |
 | `ce:GetCostAndUsage` | Last month's bill, so findings can be put in proportion |
 | `tag:GetResources` | Owner names for load balancers |
 

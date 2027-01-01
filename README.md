@@ -104,7 +104,7 @@ preflight scan --role-arn <arn> --redact        # hide account and resource IDs
 
 | Module | Looks for | Details |
 |---|---|---|
-| Cost | Unused volumes, IPs, NAT gateways, load balancers, snapshots, oversized instances | [`docs/cost-check.md`](docs/cost-check.md) |
+| Cost | Unused volumes, IPs, NAT gateways, load balancers and snapshots, databases nobody connects to, gp2 disks, oversized instances | [`docs/cost-check.md`](docs/cost-check.md) |
 | Observability | Alarms that notify nobody, unwatched databases, logs kept forever | [`docs/observability.md`](docs/observability.md) |
 | Security | Root without MFA, public buckets, snapshots and databases, open security groups, stale keys, unencrypted data, CloudTrail gaps | [`docs/security.md`](docs/security.md) |
 | Reliability | Databases with no backup or standby, services one failure from down, certificates about to expire | [`docs/reliability.md`](docs/reliability.md) |
