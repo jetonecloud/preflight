@@ -71,6 +71,7 @@ account, so they're refused: put them in the file.
 |---|---|
 | none | A JSON export per account, and one of the overview |
 | `--pdf` | The same, and a PDF per account |
+| `--html` | The same, and a [web page](reopening.md#in-a-browser) of each account's report, with an overview page that links to them |
 | `--markdown` | The same, and a Markdown copy of each account's report |
 | `--terminal` | The same as none, with each account's whole report printed first |
 
@@ -85,6 +86,9 @@ account, so they're refused: put them in the file.
   same finding in four accounts often has one cause - a template, a module -
   and is one fix there instead of four. The terminal shows the first eight;
   the JSON has them all.
+
+With `--html` the overview is a page too, `preflight-accounts-<timestamp>.html`.
+It links to each account's page by file name, so keep them in one directory.
 
 ## When an account can't be read
 

@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- **The report as a web page.** `--html` on `preflight report`, `scan` and `demo` writes the report as one HTML file that opens from disk, for working through a long list of findings. See [`docs/reopening.md`](docs/reopening.md#in-a-browser).
+  - Search by any words in a finding, narrow by severity, module and region, and order by saving or severity. It says how many are showing and what they come to a month.
+  - The same sections as the PDF, and the same numbers on the findings. Each is one line until it's opened; printing opens what's showing.
+  - It loads nothing from anywhere. Everything a report quotes is escaped, and a content security policy allows the page's own styles and script, by hash, and nothing else. Without JavaScript the whole report is still there.
+  - With `--accounts`, each account gets a page, and an overview page links to them: what couldn't be read, the total, where to start, and what's wrong in more than one.
+  - Written alongside the terminal report or the PDF, never instead of them, and never asked about. `--redact` covers it, file name included.
 - **A runbook for what a scan found.** `preflight runbook` writes down the AWS CLI commands that would fix the open findings, for you to read and run yourself. Preflight still changes nothing: it makes no AWS calls to write one, and its role only reads. See [`docs/runbook.md`](docs/runbook.md).
   - Commands for 29 of the 37 checks: look first, take a copy where there's one to take, then the change. Each is marked as a look, a change, or something that can't be undone, and each finding says how to take it back. The rest are listed with their advice.
   - What Preflight can't know, such as which instance type to move to, is left as `'<smaller-type>'`, quoted so it can't run as it is.

@@ -190,6 +190,7 @@ CI runs the same lint and tests, plus a check that
 | [`src/preflight/core/accept.py`](../src/preflight/core/accept.py) | The accept file: reading it, applying it to a scan's outcomes, and editing it as text |
 | [`src/preflight/ui.py`](../src/preflight/ui.py) | Everything printed: the pickers, and the report and its pager |
 | [`src/preflight/core/paper.py`](../src/preflight/core/paper.py) | The same report, laid out on pages, for the PDF |
+| [`src/preflight/core/webpage.py`](../src/preflight/core/webpage.py) | The same report as one HTML file, its styles and script included, and the page over several accounts |
 | [`src/preflight/core/pdf.py`](../src/preflight/core/pdf.py) | The PDF writer: text, rules, tables, images, and the object graph. No dependencies |
 | [`src/preflight/core/brand.py`](../src/preflight/core/brand.py) | Who made it, and the mark the PDF draws |
 | [`src/preflight/assets/`](../src/preflight/assets/) | `jet1-mark.png` — add new asset files to `--add-data` in `release.yml` too |
