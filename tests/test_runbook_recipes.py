@@ -46,11 +46,13 @@ TRAIL = f"arn:aws:cloudtrail:us-east-1:{ACCOUNT}:trail/audit"
 CASES = {
     "volume": finding("unattached-ebs-volumes", "ec2:volume", "vol-0a1b2c3d4e5f60001"),
     "address": finding("unassociated-public-ips", "ec2:elastic-ip", "eipalloc-0123456789abcdef0"),
+    "gp2": finding("gp2-volumes", "ec2:ebs-volumes", "us-east-1"),
     "nat": finding("idle-nat-gateways", "ec2:nat-gateway", "nat-0123456789abcdef0"),
     "alb": finding("idle-load-balancers", "elb:application", "web", arn=ALB),
     "classic": finding("idle-load-balancers", "elb:classic", "legacy"),
     "stopped-instance": finding("long-stopped-instances", "ec2:instance", "i-0dd1ce4455667701"),
     "stopped-database": finding("stopped-databases", "rds:instance", "old", "Stopped mysql"),
+    "idle-database": finding("idle-databases", "rds:instance", "rehearsal"),
     "snapshot": finding("old-snapshots", "ec2:snapshot", "snap-0123456789abcdef0"),
     "database-snapshot": finding("old-database-snapshots", "rds:snapshot", "before-v2"),
     "oversized": finding("oversized-instances", "ec2:instance", "i-0b5a9c1d2e3f40001"),
@@ -240,12 +242,25 @@ def test_a_copy_is_made_before_the_original_goes():
     ):
         operations = [step.command.operation for step in recipe_for(CASES[name]).steps]
         assert operations.index(copy) < operations.index(gone)
-    (delete,) = [
-        s
-        for s in recipe_for(CASES["stopped-database"]).steps
-        if s.command.params.get("FinalDBSnapshotIdentifier")
-    ]
-    assert "--no-skip-final-snapshot" in str(delete.command)
+    for name in ("stopped-database", "idle-database"):
+        (delete,) = [
+            s
+            for s in recipe_for(CASES[name]).steps
+            if s.command.params.get("FinalDBSnapshotIdentifier")
+        ]
+        assert "--no-skip-final-snapshot" in str(delete.command)
+
+
+def test_a_big_gp2_volume_is_asked_to_stay_as_fast():
+    small, big = (
+        str(step.command)
+        for step in recipe_for(CASES["gp2"]).steps
+        if step.command.operation == "ModifyVolume"
+    )
+    assert "--volume-id '<volume-id>' --volume-type gp3" in small
+    assert "--throughput" not in small
+    assert "--throughput 250" in big
+    assert "--iops '<iops>'" in big
 
 
 def test_a_hostile_name_stays_a_name_or_gets_no_commands():

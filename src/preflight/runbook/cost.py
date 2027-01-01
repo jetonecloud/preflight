@@ -75,6 +75,59 @@ def unassociated_ip(finding: Finding) -> Recipe | None:
     )
 
 
+def gp2_volumes(finding: Finding) -> Recipe:
+    region = finding.resource.region
+    volume = {"VolumeId": Fill("volume-id"), "VolumeType": "gp3"}
+    return Recipe(
+        steps=(
+            look(
+                "List the gp2 volumes in use, with their sizes. Leave out any attached to an "
+                "instance you're about to delete.",
+                Command(
+                    "ec2",
+                    "DescribeVolumes",
+                    {
+                        "Filters": [
+                            {"Name": "volume-type", "Values": ["gp2"]},
+                            {"Name": "status", "Values": ["in-use"]},
+                        ]
+                    },
+                    region,
+                    query="Volumes[].[VolumeId,Size,Attachments[0].InstanceId]",
+                ),
+            ),
+            change(
+                "For each one of 170 GB or less. It stays attached and in use throughout.",
+                Command("ec2", "ModifyVolume", volume, region),
+            ),
+            change(
+                "For each bigger one, so it's as fast as it was: three IOPS for every GB, but "
+                "no fewer than 3000 and no more than 16000.",
+                Command(
+                    "ec2",
+                    "ModifyVolume",
+                    {**volume, "Throughput": 250},
+                    region,
+                    extra={"iops": Fill("iops")},
+                ),
+            ),
+            look(
+                "Watch them finish. A big disk can take hours, and works normally meanwhile.",
+                Command(
+                    "ec2",
+                    "DescribeVolumesModifications",
+                    {},
+                    region,
+                    query="VolumesModifications[].[VolumeId,TargetVolumeType,"
+                    "ModificationState,Progress]",
+                ),
+            ),
+        ),
+        undo="Change the type back to gp2 the same way. AWS limits how often a volume can be "
+        "changed, so that may have to wait some hours.",
+    )
+
+
 def idle_nat_gateway(finding: Finding) -> Recipe:
     gateway, region = finding.resource.id, finding.resource.region
     return Recipe(
@@ -264,6 +317,51 @@ def stopped_database(finding: Finding) -> Recipe | None:
     )
 
 
+def idle_database(finding: Finding) -> Recipe:
+    database, region = finding.resource.id, finding.resource.region
+    return Recipe(
+        steps=(
+            look(
+                "Check what it is, when it was made, and whether deletion protection is on. If "
+                "it is, somebody meant it to stay: ask them.",
+                Command(
+                    "rds",
+                    "DescribeDBInstances",
+                    {"DBInstanceIdentifier": database},
+                    region,
+                    query="DBInstances[].[DBInstanceStatus,InstanceCreateTime,DeletionProtection,"
+                    "TagList]",
+                ),
+            ),
+            permanent(
+                "Delete it, keeping a last snapshot. Its automated backups go with it.",
+                Command(
+                    "rds",
+                    "DeleteDBInstance",
+                    {
+                        "DBInstanceIdentifier": database,
+                        "SkipFinalSnapshot": False,
+                        "FinalDBSnapshotIdentifier": f"{database}-final",
+                    },
+                    region,
+                ),
+            ),
+            look(
+                "Check the snapshot finished before you forget about the database.",
+                Command(
+                    "rds",
+                    "db_snapshot_available",
+                    {"DBSnapshotIdentifier": f"{database}-final"},
+                    region,
+                    wait=True,
+                ),
+            ),
+        ),
+        undo="Restore the final snapshot, under the same name if you like: then its address is "
+        "the same too.",
+    )
+
+
 def old_snapshot(finding: Finding) -> Recipe:
     snapshot, region = finding.resource.id, finding.resource.region
     return Recipe(
@@ -344,10 +442,12 @@ def oversized_instance(finding: Finding) -> Recipe:
 RECIPES: Recipes = {
     "unattached-ebs-volumes": unattached_volume,
     "unassociated-public-ips": unassociated_ip,
+    "gp2-volumes": gp2_volumes,
     "idle-nat-gateways": idle_nat_gateway,
     "idle-load-balancers": idle_load_balancer,
     "long-stopped-instances": long_stopped_instance,
     "stopped-databases": stopped_database,
+    "idle-databases": idle_database,
     "old-snapshots": old_snapshot,
     "old-database-snapshots": old_database_snapshot,
     "oversized-instances": oversized_instance,
